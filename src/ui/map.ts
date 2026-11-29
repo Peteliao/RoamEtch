@@ -116,6 +116,8 @@ export class TrackMap {
   declare _viewportObserver: ResizeObserver | null;
   declare _viewportFrame: number;
   declare _viewportBottom: number;
+  declare _pendingTrackFitPadding: number | null;
+  declare _trackFitTimer: ReturnType<typeof setTimeout> | null;
   declare _heatmap: any;
   declare _overlayTracks: any[];
 
@@ -174,6 +176,8 @@ export class TrackMap {
     this._viewportObserver = null;
     this._viewportFrame = 0;
     this._viewportBottom = 0;
+    this._pendingTrackFitPadding = null;
+    this._trackFitTimer = null;
     this._heatmap = null;
     this._overlayTracks = [];
   }
@@ -328,6 +332,7 @@ export class TrackMap {
     if (value === this._viewportBottom) return;
     this._viewportBottom = value;
     this.map.setPadding({ top: 0, right: 0, bottom: value, left: 0 });
+    if (this._pendingTrackFitPadding != null) this._scheduleTrackFitAfterInset();
   }
 
   // Basemap tiles stay full-color in every theme; track, gaps and background follow it.
@@ -1378,6 +1383,23 @@ export class TrackMap {
     if (bbox) this.fitWgs84Bounds(bbox, padding);
   }
 
+  fitTrackAfterViewportInset(padding = 60) {
+    this._pendingTrackFitPadding = padding;
+    this.fitTrack(padding);
+    this._scheduleTrackFitAfterInset();
+  }
+
+  _scheduleTrackFitAfterInset() {
+    if (this._trackFitTimer != null) clearTimeout(this._trackFitTimer);
+    this._trackFitTimer = setTimeout(() => {
+      this._trackFitTimer = null;
+      const padding = this._pendingTrackFitPadding;
+      if (padding == null || this.destroyed) return;
+      this._pendingTrackFitPadding = null;
+      this.fitTrack(padding);
+    }, 120);
+  }
+
   setFollow(on) {
     this.follow = on;
     if (on && this.posMarker) this._easeFollow(this.posMarker.getLngLat(), this.liveMode);
@@ -1454,6 +1476,9 @@ export class TrackMap {
     this._viewportObserver = null;
     this._viewportOverlay = null;
     cancelAnimationFrame(this._viewportFrame);
+    if (this._trackFitTimer != null) clearTimeout(this._trackFitTimer);
+    this._trackFitTimer = null;
+    this._pendingTrackFitPadding = null;
     this._offRegion?.();
     this._offProbe?.();
     if (this._onOnline) window.removeEventListener('online', this._onOnline);

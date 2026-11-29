@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   eventHandlers: new Map<string, Array<(payload?: any) => void>>(),
   requestWakeLock: vi.fn(async () => true),
   releaseWakeLock: vi.fn(async () => {}),
+  updateWeatherLocation: vi.fn(),
+  refreshWeather: vi.fn(async () => {}),
   setThemeModeOverride: vi.fn(),
   setThemeColorOverride: vi.fn(),
   rec: {
@@ -95,6 +97,11 @@ vi.mock('../src/core/theme', () => ({
   setThemeModeOverride: mocks.setThemeModeOverride
 }));
 vi.mock('../src/core/region', () => ({ regionState: { effective: 'global' } }));
+vi.mock('../src/core/weatherService', () => ({
+  updateWeatherLocation: mocks.updateWeatherLocation,
+  refreshWeather: mocks.refreshWeather,
+  weatherState: { location: null, ranking: null, current: null }
+}));
 vi.mock('../src/core/providers', () => ({
   availableBasemaps: () => [{ id: 'test', name: 'Test', nameEn: 'Test', kind: 'street', coordSystem: 'WGS' }]
 }));
@@ -169,6 +176,15 @@ vi.mock('../src/ui/map', () => ({
     setTrackData = vi.fn();
     setWaypoints = vi.fn();
     fitTrack = vi.fn();
+    pendingFitTimer: ReturnType<typeof setTimeout> | null = null;
+    fitTrackAfterViewportInset = vi.fn((padding = 60) => {
+      this.fitTrack(padding);
+      if (this.pendingFitTimer != null) clearTimeout(this.pendingFitTimer);
+      this.pendingFitTimer = setTimeout(() => {
+        this.pendingFitTimer = null;
+        this.fitTrack(padding);
+      }, 120);
+    });
     updatePosition = vi.fn();
     endLive = vi.fn();
     startLive = vi.fn();
@@ -184,7 +200,10 @@ vi.mock('../src/ui/map', () => ({
     resize = vi.fn();
     pauseRendering = vi.fn();
     resumeRendering = vi.fn();
-    destroy = vi.fn();
+    destroy = vi.fn(() => {
+      if (this.pendingFitTimer != null) clearTimeout(this.pendingFitTimer);
+      this.pendingFitTimer = null;
+    });
   }
 }));
 
@@ -198,6 +217,7 @@ const track = { trip, segments };
 const preview = { trip, segments, waypoints, readOnly: true };
 let mounted: Array<{ destroy: () => void }> = [];
 const originalCreateObjectURL = URL.createObjectURL;
+const originalPermissions = Object.getOwnPropertyDescriptor(navigator, 'permissions');
 
 async function mount() {
   const view = createRecordView(mocks.navigate);
@@ -282,6 +302,8 @@ afterEach(() => {
   document.body.innerHTML = '';
   if (originalCreateObjectURL) URL.createObjectURL = originalCreateObjectURL;
   else delete (URL as { createObjectURL?: typeof URL.createObjectURL }).createObjectURL;
+  if (originalPermissions) Object.defineProperty(navigator, 'permissions', originalPermissions);
+  else delete (navigator as any).permissions;
   vi.restoreAllMocks();
 });
 
@@ -305,6 +327,357 @@ describe('record view bounded loading', () => {
     expect(mocks.updateTrip).toHaveBeenCalledWith('trip-1', { name: 'Renamed hike' });
     expect(mocks.refreshActiveTrip).not.toHaveBeenCalled();
     expect(mocks.loadTripFull).not.toHaveBeenCalled();
+  });
+
+  it('refits the finished track after the trip-view layout settles', async () => {
+    const view = await mount();
+    await finish(view.view);
+    const target = mocks.maps[0];
+
+    expect(target.endLive).toHaveBeenCalledTimes(1);
+    expect(target.setTrackData).toHaveBeenCalledWith(segments, waypoints);
+    await vi.waitFor(() => expect(target.fitTrack).toHaveBeenCalledTimes(2));
+  });
+
+  it('ignores an idle fix that arrives after recording finish begins', async () => {
+    const getCurrentPosition = vi.fn();
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    const view = await mount();
+    const target = mocks.maps[0];
+    await waitForIdleInit();
+    await vi.waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1));
+    const staleFix = getCurrentPosition.mock.calls[0][0];
+
+    await finish(view.view);
+    staleFix({
+      coords: { latitude: 30.2, longitude: 120.2, accuracy: 5, altitude: null, heading: null },
+      timestamp: Date.now()
+    });
+
+    expect(target.updatePosition).not.toHaveBeenCalled();
+    expect(target.flyTo).not.toHaveBeenCalled();
+  });
+
+  it('coalesces duplicate resume events while an idle fix is pending', async () => {
+    const getCurrentPosition = vi.fn((_success: any, failure: any, _options?: any) => {
+      queueMicrotask(() => failure({ code: 1, message: 'denied' }));
+    });
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    await mount();
+    await waitForIdleInit();
+    await vi.waitFor(() => expect(mocks.rec.permissionDenied).toBe(true));
+    getCurrentPosition.mockClear();
+
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('pageshow'));
+
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+  });
+
+  it('coalesces a Follow tap into the pending fix and then requests one fresh fix', async () => {
+    const getCurrentPosition = vi.fn();
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    const view = await mount();
+    const target = mocks.maps[0];
+    await vi.waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1));
+
+    (view.view.querySelector('.map-tools button[title="record.follow"]') as HTMLButtonElement).click();
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    getCurrentPosition.mock.calls[0][0]({
+      coords: { latitude: 30.2, longitude: 120.2, accuracy: 5, altitude: null, heading: null },
+      timestamp: Date.now()
+    });
+
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+    expect(getCurrentPosition.mock.calls[1][2]).toMatchObject({ maximumAge: 0 });
+    expect(target.updatePosition).not.toHaveBeenCalled();
+    getCurrentPosition.mock.calls[1][0]({
+      coords: { latitude: 30.3, longitude: 120.3, accuracy: 5, altitude: null, heading: null },
+      timestamp: Date.now()
+    });
+    expect(target.setFollow).toHaveBeenCalledWith(true);
+    expect(target.updatePosition).toHaveBeenCalledTimes(1);
+    expect(target.flyTo).toHaveBeenCalledWith(30.3, 120.3, 15);
+  });
+
+  it('invalidates a pending idle fix when destroyed', async () => {
+    const getCurrentPosition = vi.fn();
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    const view = await mount();
+    const target = mocks.maps[0];
+    await waitForIdleInit();
+    await vi.waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1));
+    const pendingFix = getCurrentPosition.mock.calls[0][0];
+
+    view.destroy();
+    expect(() => pendingFix({
+      coords: { latitude: 30.2, longitude: 120.2, accuracy: 5, altitude: null, heading: null },
+      timestamp: Date.now()
+    })).not.toThrow();
+    expect(target.updatePosition).not.toHaveBeenCalled();
+    expect(target.flyTo).not.toHaveBeenCalled();
+  });
+
+  it('ignores an active-trip preview that resolves after destroy', async () => {
+    let resolvePreview!: (value: any) => void;
+    Object.assign(mocks.rec, { status: 'recording', tripId: 'trip-1' });
+    mocks.loadTripPreview.mockImplementation(() => new Promise((resolve) => { resolvePreview = resolve; }));
+    const view = await mount();
+    const target = mocks.maps[0];
+    await vi.waitFor(() => expect(mocks.loadTripPreview).toHaveBeenCalledWith('trip-1'));
+
+    view.destroy();
+    resolvePreview(preview);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(target.setTrackData).not.toHaveBeenCalled();
+    expect(target.fitTrack).not.toHaveBeenCalled();
+  });
+
+  it('cancels a delayed interrupted-trip preview when destroyed', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.findRecoverableTrip.mockResolvedValue({ id: 'old-trip', name: 'Interrupted' });
+      const view = await mount();
+      const target = mocks.maps[0];
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(mocks.loadTripPreview).toHaveBeenCalledWith('old-trip');
+
+      view.destroy();
+      await vi.advanceTimersByTimeAsync(600);
+
+      expect(target.setTrackData).not.toHaveBeenCalled();
+      expect(target.fitTrack).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores an interrupted-trip preview that resolves after recording starts', async () => {
+    let resolvePreview!: (value: any) => void;
+    mocks.findRecoverableTrip.mockResolvedValue({ id: 'old-trip', name: 'Interrupted' });
+    mocks.loadTripPreview.mockImplementation(() => new Promise((resolve) => { resolvePreview = resolve; }));
+    const view = await mount();
+    const target = mocks.maps[0];
+    await vi.waitFor(() => expect(mocks.loadTripPreview).toHaveBeenCalledWith('old-trip'));
+
+    Object.assign(mocks.rec, { status: 'recording', tripId: 'new-trip' });
+    emitRecorder('recorder:started', { simulated: false });
+    resolvePreview(preview);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(target.setTrackData).not.toHaveBeenCalled();
+    expect(target.fitTrack).not.toHaveBeenCalled();
+  });
+
+  it('cancels a delayed interrupted-trip preview when recording starts', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.findRecoverableTrip.mockResolvedValue({ id: 'old-trip', name: 'Interrupted' });
+      const view = await mount();
+      const target = mocks.maps[0];
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(mocks.loadTripPreview).toHaveBeenCalledWith('old-trip');
+
+      Object.assign(mocks.rec, { status: 'recording', tripId: 'new-trip' });
+      emitRecorder('recorder:started', { simulated: false });
+      await vi.advanceTimersByTimeAsync(600);
+
+      expect(target.setTrackData).not.toHaveBeenCalled();
+      expect(target.fitTrack).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not attach a permission listener after destroy', async () => {
+    const status: any = { state: 'denied', onchange: null };
+    let resolveQuery!: (value: any) => void;
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: vi.fn(() => new Promise((resolve) => { resolveQuery = resolve; })) }
+    });
+    const view = await mount();
+
+    view.destroy();
+    resolveQuery(status);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(status.onchange).toBeNull();
+  });
+
+  it('clears the stale marker and requests a fresh fix after exiting a finished trip', async () => {
+    const getCurrentPosition = vi.fn();
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    const view = await mount();
+    await finish(view.view);
+    const target = mocks.maps[0];
+    await vi.waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1));
+    getCurrentPosition.mockClear();
+
+    (view.view.querySelector('[data-result-action="done"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(view.view.querySelector('.record-result-sheet')).toBeNull());
+    (view.view.querySelector('.vt-name + button') as HTMLButtonElement).click();
+
+    expect(target.clearPosition).toHaveBeenCalledTimes(1);
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(getCurrentPosition.mock.calls[0][2]).toMatchObject({ maximumAge: 0 });
+  });
+
+  it('reacquires idle location when geolocation permission becomes granted', async () => {
+    const status: any = { state: 'denied', onchange: null };
+    const getCurrentPosition = vi.fn((_success: any, failure: any, _options?: any) => {
+      queueMicrotask(() => failure({ code: 1, message: 'denied' }));
+    });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: vi.fn(async () => status) }
+    });
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    const view = await mount();
+    await waitForIdleInit();
+    await vi.waitFor(() => expect(status.onchange).toBeTypeOf('function'));
+    await vi.waitFor(() => expect(mocks.rec.permissionDenied).toBe(true));
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    getCurrentPosition.mockClear();
+
+    status.state = 'granted';
+    status.onchange();
+
+    expect(mocks.rec.permissionDenied).toBe(false);
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(getCurrentPosition.mock.calls[0][2]).toMatchObject({ maximumAge: 0 });
+  });
+
+  it('does not duplicate the initial fix when resume events arrive during initialization', async () => {
+    const status: any = { state: 'granted', onchange: null };
+    let resolveRecoverable!: (value: any) => void;
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: vi.fn(async () => status) }
+    });
+    const getCurrentPosition = vi.fn();
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    mocks.findRecoverableTrip.mockImplementation(() => new Promise((resolve) => { resolveRecoverable = resolve; }));
+    await mount();
+    await vi.waitFor(() => expect(mocks.findRecoverableTrip).toHaveBeenCalled());
+
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('pageshow'));
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+
+    resolveRecoverable(null);
+    await vi.waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1));
+  });
+
+  it.each(['success', 'failure'] as const)('waits for a pending permission fix before recovering after %s', async (outcome) => {
+    const status: any = { state: 'prompt', onchange: null };
+    const getCurrentPosition = vi.fn();
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: vi.fn(async () => status) }
+    });
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    const view = await mount();
+    const target = mocks.maps[0];
+    await vi.waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(status.onchange).toBeTypeOf('function'));
+
+    status.state = 'granted';
+    status.onchange();
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+
+    const pendingSuccess = getCurrentPosition.mock.calls[0][0];
+    const pendingFailure = getCurrentPosition.mock.calls[0][1];
+    if (outcome === 'success') {
+      pendingSuccess({
+        coords: { latitude: 30.2, longitude: 120.2, accuracy: 5, altitude: null, heading: null },
+        timestamp: Date.now()
+      });
+    } else {
+      pendingFailure({ code: 2, message: 'unavailable' });
+    }
+
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+    expect(getCurrentPosition.mock.calls[1][2]).toMatchObject({ maximumAge: 0 });
+    expect(target.updatePosition).not.toHaveBeenCalled();
+
+    getCurrentPosition.mock.calls[1][0]({
+      coords: { latitude: 30.3, longitude: 120.3, accuracy: 5, altitude: null, heading: null },
+      timestamp: Date.now()
+    });
+    expect(target.updatePosition).toHaveBeenCalledTimes(1);
+    expect(target.updatePosition).toHaveBeenCalledWith(30.3, 120.3, 5, null);
+    view.destroy();
+  });
+
+  it('ignores an interrupted-trip query that resolves after a new recording starts', async () => {
+    let resolveRecoverable!: (value: any) => void;
+    mocks.findRecoverableTrip.mockImplementation(() => new Promise((resolve) => { resolveRecoverable = resolve; }));
+    const view = await mount();
+    const target = mocks.maps[0];
+    await vi.waitFor(() => expect(mocks.findRecoverableTrip).toHaveBeenCalled());
+
+    Object.assign(mocks.rec, { status: 'recording', tripId: 'new-trip' });
+    emitRecorder('recorder:started', { simulated: true });
+    resolveRecoverable({ id: 'old-trip', name: 'Interrupted' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mocks.loadTripPreview).not.toHaveBeenCalledWith('old-trip');
+    expect(target.setTrackData).not.toHaveBeenCalled();
+    view.destroy();
+  });
+
+  it('clears interrupted-trip state when a new recording starts so later idle fixes apply', async () => {
+    mocks.findRecoverableTrip.mockResolvedValue({ id: 'old-trip', name: 'Interrupted' });
+    mocks.loadTripPreview.mockResolvedValue(null);
+    const getCurrentPosition = vi.fn();
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    const view = await mount();
+    const target = mocks.maps[0];
+    await vi.waitFor(() => expect(mocks.loadTripPreview).toHaveBeenCalledWith('old-trip'));
+
+    Object.assign(mocks.rec, { status: 'recording', tripId: 'new-trip' });
+    emitRecorder('recorder:started', { simulated: true });
+    await Promise.resolve();
+    Object.assign(mocks.rec, { status: 'finished', tripId: null });
+    window.dispatchEvent(new Event('focus'));
+
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    getCurrentPosition.mock.calls[0][0]({
+      coords: { latitude: 30.5, longitude: 120.5, accuracy: 5, altitude: null, heading: null },
+      timestamp: Date.now()
+    });
+    expect(target.updatePosition).toHaveBeenCalledWith(30.5, 120.5, 5, null);
+    view.destroy();
+  });
+
+  it('reacquires idle location on window focus after a runtime permission grant', async () => {
+    const status: any = { state: 'denied', onchange: null };
+    const getCurrentPosition = vi.fn((_success: any, failure: any, _options?: any) => {
+      queueMicrotask(() => failure({ code: 1, message: 'denied' }));
+    });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: vi.fn(async () => status) }
+    });
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    await mount();
+    await waitForIdleInit();
+    await vi.waitFor(() => expect(mocks.rec.permissionDenied).toBe(true));
+    getCurrentPosition.mockClear();
+
+    status.state = 'granted';
+    window.dispatchEvent(new Event('focus'));
+
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(getCurrentPosition.mock.calls[0][2]).toMatchObject({ maximumAge: 0 });
   });
 
   it('loads media on demand only when the result sheet opens analysis', async () => {
@@ -522,6 +895,71 @@ describe('record view bounded loading', () => {
       expect(mocks.openSafetyCheckIn).toHaveBeenCalledWith('sos');
       expect(view.isPowerLockActive()).toBe(true);
       expect(mocks.rec.status).toBe('idle');
+    });
+
+    it('reuses a pending fix for OLED weather without moving the map after unlock', async () => {
+      const getCurrentPosition = vi.fn();
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+      const view = await mount();
+      const target = mocks.maps[0];
+      await vi.waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1));
+
+      const entry = view.view.querySelector('.power-lock-entry') as HTMLButtonElement;
+      entry.click();
+      expect(view.isPowerLockActive()).toBe(true);
+      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+      unlock();
+      await vi.waitFor(() => expect(view.isPowerLockActive()).toBe(false));
+
+      getCurrentPosition.mock.calls[0][0]({
+        coords: { latitude: 30.4, longitude: 120.4, accuracy: 5, altitude: null, heading: null },
+        timestamp: Date.now()
+      });
+
+      expect(mocks.updateWeatherLocation).toHaveBeenCalledWith(30.4, 120.4);
+      expect(target.updatePosition).toHaveBeenCalledWith(30.4, 120.4, 5, null);
+      expect(target.flyTo).not.toHaveBeenCalled();
+    });
+
+    it('retries a failed OLED weather fix after permission is granted', async () => {
+      const status: any = { state: 'prompt', onchange: null };
+      Object.defineProperty(navigator, 'permissions', {
+        configurable: true,
+        value: { query: vi.fn(async () => status) }
+      });
+      const getCurrentPosition = vi.fn();
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+      const view = await mount();
+      const target = mocks.maps[0];
+      await vi.waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(status.onchange).toBeTypeOf('function'));
+
+      const entry = view.view.querySelector('.power-lock-entry') as HTMLButtonElement;
+      entry.click();
+      status.state = 'granted';
+      status.onchange();
+      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+      getCurrentPosition.mock.calls[0][1]({ code: 1, message: 'denied' });
+
+      expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+      expect(getCurrentPosition.mock.calls[1][2]).toMatchObject({ maximumAge: 0 });
+      getCurrentPosition.mock.calls[1][0]({
+        coords: { latitude: 30.6, longitude: 120.6, accuracy: 5, altitude: null, heading: null },
+        timestamp: Date.now()
+      });
+      expect(mocks.updateWeatherLocation).toHaveBeenCalledWith(30.6, 120.6);
+      expect(target.updatePosition).toHaveBeenCalledWith(30.6, 120.6, 5, null);
+      expect(target.flyTo).not.toHaveBeenCalled();
+    });
+
+    it('renders and fits the saved track when stopping directly from OLED', async () => {
+      const { view, target } = await enterFromIdle();
+      await finish(view.view);
+
+      expect(view.isPowerLockActive()).toBe(false);
+      expect(target.endLive).toHaveBeenCalledTimes(1);
+      expect(target.setTrackData).toHaveBeenCalledWith(segments, waypoints);
+      await vi.waitFor(() => expect(target.fitTrack).toHaveBeenCalledTimes(2));
     });
 
     it('re-enables the entry after saving and exiting a finished trip view', async () => {

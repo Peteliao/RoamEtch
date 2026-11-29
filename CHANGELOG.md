@@ -4,6 +4,19 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.16.1] - 2026-11-29
+
+### Fixed
+
+- Automatically fit the complete saved track after finished-trip controls settle,
+  including recordings ended directly from OLED pocket lock.
+- Reacquire a fresh location fix after exiting trip viewing and recover idle
+  location without reloading when permission is granted or the page regains focus
+  or visibility.
+- Serialize location requests, invalidate stale callbacks, and guard asynchronous
+  initialization so delayed results cannot overwrite a new recording or a destroyed
+  map.
+
 ## [3.16.0] - 2026-11-29
 
 ### Added

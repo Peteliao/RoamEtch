@@ -1,5 +1,31 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { blockExternal, openDemo, openSettingsCategory } from './utils';
+
+async function installIdleLocationMock(page: Page) {
+  await page.addInitScript(() => {
+    const mock: any = { state: 'denied', currentCalls: 0, succeed: null, fail: null, status: null };
+    const status: any = { state: 'denied', onchange: null };
+    mock.status = status;
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => status }
+    });
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition(success: any, failure: any) {
+          mock.currentCalls++;
+          mock.succeed = success;
+          mock.fail = failure;
+          if (mock.state === 'denied') queueMicrotask(() => failure({ code: 1, message: 'denied' }));
+        },
+        watchPosition() { return 1; },
+        clearWatch() {}
+      }
+    });
+    (window as any).__idleGeoMock = mock;
+  });
+}
 
 test('historical trip thumbnails are rebuilt from saved segments', async ({ page }) => {
   await blockExternal(page);
@@ -245,6 +271,59 @@ test('storage health reports issues without modifying records', async ({ page })
       chunks: await db.trackChunks.count()
     };
   })).toMatchObject({ orphan: { id: 'orphan-health-check' }, media: 1, chunks: 2 });
+});
+
+test('idle location reacquires when geolocation permission is granted at runtime', async ({ page }) => {
+  await installIdleLocationMock(page);
+  await blockExternal(page);
+  await page.goto('/');
+  await expect(page.locator('#view-record.active')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).__idleGeoMock.currentCalls)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__lt.recorder.rec.permissionDenied)).toBe(true);
+  const before = await page.evaluate(() => (window as any).__idleGeoMock.currentCalls);
+
+  await page.evaluate(() => {
+    const mock = (window as any).__idleGeoMock;
+    mock.state = 'granted';
+    mock.status.state = 'granted';
+    window.dispatchEvent(new Event('focus'));
+    mock.status.onchange();
+  });
+  expect(await page.evaluate(() => (window as any).__idleGeoMock.currentCalls)).toBe(before + 1);
+  await page.evaluate(() => {
+    (window as any).__idleGeoMock.succeed({
+      coords: { latitude: 30.25, longitude: 120.15, accuracy: 5, altitude: 10, heading: 0 },
+      timestamp: Date.now()
+    });
+  });
+  await expect.poll(() => page.evaluate(() => Boolean(window.__lt.shell.getViews().record.getMap().posMarker))).toBe(true);
+  expect(await page.evaluate(() => window.__lt.recorder.rec.permissionDenied)).toBe(false);
+});
+
+test('idle location reacquires on focus after location becomes available', async ({ page }) => {
+  await installIdleLocationMock(page);
+  await blockExternal(page);
+  await page.goto('/');
+  await expect(page.locator('#view-record.active')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).__idleGeoMock.currentCalls)).toBeGreaterThan(0);
+  const before = await page.evaluate(() => (window as any).__idleGeoMock.currentCalls);
+
+  await page.evaluate(() => {
+    const mock = (window as any).__idleGeoMock;
+    mock.state = 'granted';
+    mock.status.state = 'granted';
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('pageshow'));
+  });
+  expect(await page.evaluate(() => (window as any).__idleGeoMock.currentCalls)).toBe(before + 1);
+  await page.evaluate(() => {
+    (window as any).__idleGeoMock.succeed({
+      coords: { latitude: 30.27, longitude: 120.17, accuracy: 5, altitude: 10, heading: 0 },
+      timestamp: Date.now()
+    });
+  });
+  await expect.poll(() => page.evaluate(() => Boolean(window.__lt.shell.getViews().record.getMap().posMarker))).toBe(true);
 });
 
 test('temporary location loss stays recording and recovers automatically', async ({ page }) => {

@@ -33,7 +33,7 @@ async function instrumentMap(page: Page) {
     const setTrackData = map.setTrackData.bind(map);
     const fitTrack = map.fitTrack.bind(map);
     w.__recordFinishedMap = map;
-    w.__recordMapProbe = { setCalls: 0, fitCalls: 0, pointCount: 0 };
+    w.__recordMapProbe = { setCalls: 0, fitCalls: 0, pointCount: 0, fitPaddings: [] as number[] };
     map.setTrackData = (segments: any[], waypoints: any[]) => {
       w.__recordMapProbe.setCalls++;
       w.__recordMapProbe.pointCount = segments.reduce((sum: number, segment: any) => sum + segment.points.length, 0);
@@ -41,8 +41,46 @@ async function instrumentMap(page: Page) {
     };
     map.fitTrack = (...args: any[]) => {
       w.__recordMapProbe.fitCalls++;
+      w.__recordMapProbe.fitPaddings.push(map.map.getPadding().bottom);
       return fitTrack(...args);
     };
+  });
+}
+
+async function trackFraming(page: Page) {
+  return page.evaluate(async () => {
+    const { toDisplay } = await import('/src/core/coords.ts');
+    const track = window.__lt.shell.getViews().record.getMap();
+    const points = track.segments.flatMap((segment: any) => segment.points || [])
+      .map((point: any) => track.map.project(toDisplay(point.lon, point.lat, track.coordSystem)));
+    const padding = track.map.getPadding();
+    return {
+      count: points.length,
+      inside: points.every((point: any) => point.x >= padding.left - 1
+        && point.x <= track.container.clientWidth - padding.right + 1
+        && point.y >= padding.top - 1
+        && point.y <= track.container.clientHeight - padding.bottom + 1),
+      currentBottomPadding: padding.bottom
+    };
+  });
+}
+
+async function installPendingLocationMock(page: Page) {
+  await page.addInitScript(() => {
+    const mock: any = { currentCalls: 0, succeed: null, fail: null };
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition(success: any, failure: any) {
+          mock.currentCalls++;
+          mock.succeed = success;
+          mock.fail = failure;
+        },
+        watchPosition() { return 1; },
+        clearWatch() {}
+      }
+    });
+    (window as any).__pendingGeoMock = mock;
   });
 }
 
@@ -62,7 +100,13 @@ test('finished recording keeps its fitted track after Save and clears it only on
   await expect(result.locator('[data-result-action="done"]')).toBeVisible();
 
   await expect.poll(() => page.evaluate(() => (window as any).__recordMapProbe.pointCount)).toBeGreaterThan(0);
-  await expect.poll(() => page.evaluate(() => (window as any).__recordMapProbe.fitCalls)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__recordMapProbe.fitCalls)).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => page.evaluate(() => (window as any).__recordFinishedMap.map.isMoving())).toBe(false);
+  const auto = await trackFraming(page);
+  const lastFitPadding = await page.evaluate(() => (window as any).__recordMapProbe.fitPaddings.at(-1));
+  expect(auto.count).toBeGreaterThan(0);
+  expect(auto.inside).toBe(true);
+  expect(lastFitPadding).toBe(auto.currentBottomPadding);
   await expect(page.locator('.vt-name')).toContainText('正在查看');
   await expect(page.locator('#view-record.active')).toBeVisible();
 
@@ -85,6 +129,61 @@ test('finished recording keeps its fitted track after Save and clears it only on
   await page.locator('.vt-name').locator('..').getByRole('button', { name: '退出查看', exact: true }).click();
   await expect(page.locator('.vt-name')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__lt.shell.getViews().record.getMap().segments.length)).toBe(0);
+});
+
+test('a pending idle fix cannot recenter the finished track after Save', async ({ page }) => {
+  await installPendingLocationMock(page);
+  await openRecording(page);
+  await page.evaluate(() => {
+    const map = window.__lt.shell.getViews().record.getMap();
+    const flyTo = map.flyTo.bind(map);
+    window.__idleFlyCalls = 0;
+    map.flyTo = (...args: any[]) => {
+      window.__idleFlyCalls++;
+      return flyTo(...args);
+    };
+  });
+  const result = await finishRecording(page);
+  await result.locator('[data-result-action="done"]').click();
+  await expect(result).toHaveCount(0);
+
+  await page.evaluate(() => {
+    (window as any).__pendingGeoMock.succeed({
+      coords: { latitude: 30.26, longitude: 120.16, accuracy: 5, altitude: 10, heading: 0 },
+      timestamp: Date.now()
+    });
+  });
+
+  expect(await page.evaluate(() => (window as any).__idleFlyCalls)).toBe(0);
+  await expect.poll(() => page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.isMoving())).toBe(false);
+  expect((await trackFraming(page)).inside).toBe(true);
+});
+
+test('exiting a finished trip clears the stale marker and reacquires a fresh fix', async ({ page }) => {
+  await installPendingLocationMock(page);
+  await openRecording(page);
+  await page.evaluate(() => {
+    const map = window.__lt.shell.getViews().record.getMap();
+    map.updatePosition(30, 120, 5, null);
+  });
+  const result = await finishRecording(page);
+  await result.locator('[data-result-action="done"]').click();
+  await expect(result).toHaveCount(0);
+  const before = await page.evaluate(() => (window as any).__pendingGeoMock.currentCalls);
+
+  await page.getByRole('button', { name: '退出查看', exact: true }).click();
+  await expect(page.locator('.vt-name')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__pendingGeoMock.currentCalls)).toBeGreaterThan(before);
+  expect(await page.evaluate(() => Boolean(window.__lt.shell.getViews().record.getMap().posMarker))).toBe(false);
+
+  await page.evaluate(() => {
+    (window as any).__pendingGeoMock.succeed({
+      coords: { latitude: 30.26, longitude: 120.16, accuracy: 5, altitude: 10, heading: 0 },
+      timestamp: Date.now()
+    });
+  });
+  await expect.poll(() => page.evaluate(() => Boolean(window.__lt.shell.getViews().record.getMap().posMarker))).toBe(true);
+  expect(await page.evaluate(() => window.__lt.shell.getViews().record.getMap().follow)).toBe(true);
 });
 
 test('browser back dismisses the result sheet and keeps the finished trip', async ({ page }) => {

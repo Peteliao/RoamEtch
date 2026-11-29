@@ -40,6 +40,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   view.append(mapContainer, layerPill, tools, controls);
 
   let map = null;
+  let destroyed = false;
   let psActive = false;
   let powerLockBusy = false;
   let powerLockExitPromise = null;
@@ -79,6 +80,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   let viewingTrip = null;
   let viewingTripEditable = false;
   let recoverable = null;
+  let recorderGeneration = 0;
   let readOnly = false;
 
   // ---------- map ----------
@@ -118,7 +120,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     target.setTrackData(full.segments, full.waypoints);
     // fitBounds is valid before the first style load, so offline tiles must not
     // delay the result sheet or prevent the finished track from being framed.
-    if (fit) target.fitTrack();
+    if (fit) target.fitTrackAfterViewportInset();
   }
   buildMap();
 
@@ -174,7 +176,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   const followBtn = el('button', {
     class: 'iconbtn', title: t('record.follow'),
     onclick: () => {
-      if (!map.posMarker) { locateOnce({ follow: true }); return; }
+      if (!map.posMarker) { locateOnce({ follow: true, fresh: true }); return; }
       map.setFollow(!map.follow);
       followBtn.classList.toggle('active', map.follow);
     }
@@ -946,6 +948,9 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     appState.showTripInRecord = false;
     map?.setTrackData([], []);
     map?.clearHover();
+    map?.clearPosition();
+    lastLocateAt = 0;
+    locateOnce({ follow: true, fresh: true });
     renderViewBar();
     toast(t('record.exitViewOk'), 'ok', 2000);
   }
@@ -1096,27 +1101,84 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
 
   // One-shot fix when the view opens idle: triggers the permission prompt on first
   // visit (iOS) and centers the map on the current position.
+  const IDLE_LOCATION_STALE_MS = 60_000;
   let locateSeq = 0;
+  let locatePending = false;
+  let locateMayBeDenied = false;
+  let locateFollowPending = false;
+  let locateAllowPowerLock = false;
+  let locateFreshRequested = false;
+  let locateFreshPending = false;
+  let permissionRecoveryPending = false;
+  let initDone = false;
+  let lastLocateAt = 0;
+  let permissionStatus: PermissionStatus | null = null;
+  function cancelPendingLocate() {
+    locateSeq++;
+    locatePending = false;
+    locateMayBeDenied = false;
+    locateFollowPending = false;
+    locateAllowPowerLock = false;
+    locateFreshRequested = false;
+    locateFreshPending = false;
+    permissionRecoveryPending = false;
+  }
+  function settleLocate(seq) {
+    if (seq !== locateSeq || destroyed) return false;
+    locatePending = false;
+    if (permissionRecoveryPending || locateFreshPending) {
+      const follow = locateFollowPending || permissionRecoveryPending;
+      const allowPowerLock = locateAllowPowerLock;
+      permissionRecoveryPending = false;
+      locateFreshPending = false;
+      locateFollowPending = false;
+      locateAllowPowerLock = false;
+      locateFreshRequested = false;
+      if (canRefreshIdleLocation(allowPowerLock)) {
+        map?.clearPosition();
+        lastLocateAt = 0;
+        locateOnce({ follow, fresh: true, allowPowerLock });
+      }
+      return false;
+    }
+    return true;
+  }
   function locateOnce(opts: any = {}) {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation || destroyed) return;
+    if (locatePending) {
+      if (opts.allowPowerLock) locateAllowPowerLock = true;
+      if (opts.follow) locateFollowPending = true;
+      if (opts.fresh && !locateFreshRequested) locateFreshPending = true;
+      return;
+    }
     const seq = ++locateSeq;
+    locatePending = true;
+    locateMayBeDenied = permissionStatus?.state !== 'granted';
+    locateFollowPending = !!opts.follow;
+    locateAllowPowerLock = !!opts.allowPowerLock;
+    locateFreshRequested = !!opts.fresh;
+    locateFreshPending = false;
+    permissionRecoveryPending = false;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        if (seq !== locateSeq) return;
+        if (!settleLocate(seq)) return;
+        if (!map || map.destroyed || !canRefreshIdleLocation(locateAllowPowerLock)) return;
+        lastLocateAt = Date.now();
         rec.permissionDenied = false;
         rec.geoError = null;
         const c = pos.coords;
         updateWeatherLocation(c.latitude, c.longitude);
         map.updatePosition(c.latitude, c.longitude, c.accuracy, c.heading);
-        map.flyTo(c.latitude, c.longitude, Math.max(map.map.getZoom(), 15));
-        if (opts.follow) { map.setFollow(true); followBtn.classList.add('active'); }
+        if (!locateAllowPowerLock) map.flyTo(c.latitude, c.longitude, Math.max(map.map.getZoom(), 15));
+        if (locateFollowPending) { map.setFollow(true); followBtn.classList.add('active'); }
         renderBanners();
       },
       (err) => {
-        if (seq !== locateSeq) return;
+        if (!settleLocate(seq)) return;
+        if (!canRefreshIdleLocation(locateAllowPowerLock)) return;
         if (err.code === 1) { rec.permissionDenied = true; renderBanners(); }
       },
-      { enableHighAccuracy: true, maximumAge: 20000, timeout: 15000 }
+      { enableHighAccuracy: true, maximumAge: locateFreshRequested ? 0 : 20000, timeout: 15000 }
     );
   }
 
@@ -1136,6 +1198,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
         }
       } catch { /* query unsupported — watchPosition error path still covers it */ }
     }
+    cancelPendingLocate();
     const ok = await startRecording({ activity: activitySel.value }).catch((e) => {
       console.error(e);
       toast(t('record.startFailed'), 'err', 4800);
@@ -1340,6 +1403,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   }
   async function finishRecordingFlow() {
     if (rec.status !== 'recording' && rec.status !== 'paused') return;
+    cancelPendingLocate();
     let id;
     try {
       id = await stopRecording();
@@ -1399,9 +1463,8 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
         console.error('map restore after OLED stop failed', e);
         toast(t('common.unavailable'), 'err', 5200);
       }
-    } else if (full) {
-      await renderFinishedTrip(full);
     }
+    if (full) await renderFinishedTrip(full);
     renderButtons();
     renderBanners();
     renderViewBar();
@@ -1918,12 +1981,12 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
         } else if (weatherState.location) {
           void refreshWeather({ force: true, probe: !weatherState.ranking });
         } else {
-          locateOnce();
+          locateOnce({ allowPowerLock: true });
         }
         renderOledWeather();
         renderOled(rec.live);
         updatePsSub();
-        setTimeout(() => { if (psActive) updatePsSub(); }, 1200);
+        setTimeout(() => { if (!destroyed && psActive) updatePsSub(); }, 1200);
         return true;
       } finally {
         powerLockBusy = false;
@@ -1971,6 +2034,8 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     leaveEditMode();
     viewingTripEditable = false;
     viewingTrip = null;
+    recoverable = null;
+    recorderGeneration++;
     renderViewBar();
     map?.startLive();
     map?.setFollow(true);
@@ -2101,75 +2166,119 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   document.addEventListener('keydown', onKeydown);
 
   // ---------- init ----------
-  (async () => {
-    // proactive permission state: banner before the user even taps start
-    if (navigator.permissions?.query) {
-      try {
-        const st = await navigator.permissions.query({ name: 'geolocation' });
-        rec.permissionDenied = st.state === 'denied';
-        st.onchange = () => {
-          rec.permissionDenied = st.state === 'denied';
-          if (!rec.permissionDenied && rec.geoError === 'denied') rec.geoError = null;
-          renderBanners();
-        };
-      } catch { /* query unsupported */ }
-    }
-    // rebuilt while a recording is active (e.g. language switch): reattach to live trip
-    if (rec.tripId && (rec.status === 'recording' || rec.status === 'paused')) {
-      liveActivity = (await getTrip(rec.tripId))?.activity || get('activity');
-      const preview = await loadTripPreview(rec.tripId);
-      if (preview) {
-        map.setTrackData(preview.segments, preview.waypoints);
-        map.liveMode = true;
-        map._liveFeats = new Map();
-        const last = preview.segments[preview.segments.length - 1]?.points.slice(-1)[0];
-        if (last) {
-          map.updatePosition(last.lat, last.lon, last.acc, null);
-          updateWeatherLocation(last.lat, last.lon);
-          map.fitTrack();
-        }
-      }
-      renderButtons();
-      renderBanners();
-      renderPanel(rec.live);
-      return;
-    }
-    recoverable = await findRecoverableTrip();
+  function onPermissionChange() {
+    if (!permissionStatus) return;
+    rec.permissionDenied = permissionStatus.state === 'denied';
+    if (!rec.permissionDenied && rec.geoError === 'denied') rec.geoError = null;
     renderBanners();
-    renderButtons();
-    renderRewalk();
-    if (rewalk.active) {
-      const preview = await loadTripPreview(rewalk.tripId);
-      if (preview) { map.setTrackData(preview.segments, preview.waypoints); setTimeout(() => map.fitTrack(), 600); }
+    if (permissionStatus.state !== 'granted') return;
+    const allowPowerLock = psActive && locateAllowPowerLock;
+    if (!canRefreshIdleLocation(allowPowerLock)) return;
+    if (locatePending) {
+      if (locateMayBeDenied) permissionRecoveryPending = true;
       return;
     }
-    if (appState.showTripInRecord && appState.activeTripFull) {
-      leaveEditMode();
-      clearHistory();
-      appState.showTripInRecord = false;
-      const full = appState.activeTripFull;
-      viewingTripEditable = true;
-      viewingTrip = full;
-      map.setTrackData(full.segments, full.waypoints);
-      renderViewBar();
-      setTimeout(() => map.fitTrack(), 600);
-    } else if (recoverable) {
-      const preview = await loadTripPreview(recoverable.id);
-      if (preview) setTimeout(() => { viewingTripEditable = false; viewingTrip = preview; map.setTrackData(preview.segments, preview.waypoints); map.fitTrack(); renderViewBar(); }, 600);
-    } else if (rec.status === 'idle' || rec.status === 'finished') {
-      locateOnce();
+    map?.clearPosition();
+    lastLocateAt = 0;
+    locateOnce({ follow: true, fresh: true, allowPowerLock });
+  }
+  (async () => {
+    const initGeneration = recorderGeneration;
+    try {
+      // proactive permission state: banner before the user even taps start
+      if (navigator.permissions?.query) {
+        try {
+          permissionStatus = await navigator.permissions.query({ name: 'geolocation' });
+          if (destroyed) return;
+          rec.permissionDenied = permissionStatus.state === 'denied';
+          permissionStatus.onchange = onPermissionChange;
+        } catch { /* query unsupported */ }
+      }
+      // rebuilt while a recording is active (e.g. language switch): reattach to live trip
+      if (rec.tripId && (rec.status === 'recording' || rec.status === 'paused')) {
+        const tripId = rec.tripId;
+        liveActivity = (await getTrip(tripId))?.activity || get('activity');
+        if (destroyed || initGeneration !== recorderGeneration) return;
+        const preview = await loadTripPreview(tripId);
+        if (destroyed || initGeneration !== recorderGeneration) return;
+        if (preview) {
+          map.setTrackData(preview.segments, preview.waypoints);
+          map.liveMode = true;
+          map._liveFeats = new Map();
+          const last = preview.segments[preview.segments.length - 1]?.points.slice(-1)[0];
+          if (last) {
+            map.updatePosition(last.lat, last.lon, last.acc, null);
+            updateWeatherLocation(last.lat, last.lon);
+            map.fitTrack();
+          }
+        }
+        renderButtons();
+        renderBanners();
+        renderPanel(rec.live);
+        return;
+      }
+      const foundRecoverable = await findRecoverableTrip();
+      if (destroyed || initGeneration !== recorderGeneration) return;
+      recoverable = foundRecoverable;
+      renderBanners();
+      renderButtons();
+      renderRewalk();
+      if (rewalk.active) {
+        const tripId = rewalk.tripId;
+        const preview = await loadTripPreview(tripId);
+        if (destroyed || initGeneration !== recorderGeneration || !rewalk.active || rewalk.tripId !== tripId) return;
+        if (preview) {
+          map.setTrackData(preview.segments, preview.waypoints);
+          setTimeout(() => { if (!destroyed && initGeneration === recorderGeneration && map) map.fitTrack(); }, 600);
+        }
+        return;
+      }
+      if (appState.showTripInRecord && appState.activeTripFull) {
+        leaveEditMode();
+        clearHistory();
+        appState.showTripInRecord = false;
+        const full = appState.activeTripFull;
+        viewingTripEditable = true;
+        viewingTrip = full;
+        map.setTrackData(full.segments, full.waypoints);
+        renderViewBar();
+        setTimeout(() => { if (!destroyed && initGeneration === recorderGeneration && map) map.fitTrack(); }, 600);
+      } else if (recoverable) {
+        const tripId = recoverable.id;
+        const preview = await loadTripPreview(tripId);
+        if (destroyed || initGeneration !== recorderGeneration || recoverable?.id !== tripId) return;
+        if (preview) setTimeout(() => {
+          if (destroyed || initGeneration !== recorderGeneration || !map || recoverable?.id !== tripId) return;
+          viewingTripEditable = false;
+          viewingTrip = preview;
+          map.setTrackData(preview.segments, preview.waypoints);
+          map.fitTrack();
+          renderViewBar();
+        }, 600);
+      } else if (rec.status === 'idle' || rec.status === 'finished') {
+        initDone = true;
+        if (!locatePending) locateOnce();
+      }
+    } finally {
+      initDone = true;
     }
   })();
 
   // iOS PWAs often resume from suspension instead of reloading — locate on return,
   // but never yank the map away from a trip/re-walk the user is looking at.
+  function canRefreshIdleLocation(allowPowerLock = false) {
+    return !destroyed && (initDone || allowPowerLock) && !stopFlowPromise
+      && (!psActive || allowPowerLock) && !viewingTrip && !recoverable && !rewalk.active
+      && (psActive || rec.status === 'idle' || rec.status === 'finished');
+  }
   function onVisibility() {
-    if (document.visibilityState !== 'visible') return;
-    if (viewingTrip || recoverable || rewalk.active) return;
-    if (map?.posMarker || !(rec.status === 'idle' || rec.status === 'finished')) return;
-    locateOnce();
+    if (document.visibilityState !== 'visible' || !canRefreshIdleLocation() || locatePending) return;
+    if (map?.posMarker && Date.now() - lastLocateAt <= IDLE_LOCATION_STALE_MS) return;
+    locateOnce({ follow: map?.follow || false, fresh: true });
   }
   document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('focus', onVisibility);
+  window.addEventListener('pageshow', onVisibility);
 
   return {
     view,
@@ -2186,8 +2295,14 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
       });
     },
     destroy: () => {
+      if (destroyed) return;
+      destroyed = true;
+      cancelPendingLocate();
       document.removeEventListener('keydown', onKeydown);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onVisibility);
+      window.removeEventListener('pageshow', onVisibility);
+      if (permissionStatus) permissionStatus.onchange = null;
       document.removeEventListener('click', swallowUnlockGhostClick, true);
       document.removeEventListener('pointerdown', clearUnlockGuard, true);
       document.removeEventListener('pointerup', releaseUnlockGuard, true);
