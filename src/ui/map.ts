@@ -770,7 +770,7 @@ export class TrackMap {
       node.className = 'wp-marker' + (wp.hidden ? ' hidden-wp' : '');
       node.textContent = WP_ICONS[wp.type] || WP_ICONS.custom;
       node.title = wp.name || '';
-      const mk = new maplibregl.Marker({ element: node, draggable: this.editMode, anchor: 'bottom' })
+      const mk = new maplibregl.Marker({ element: node, draggable: this.editMode, anchor: 'center' })
         .setLngLat([lon, lat]).addTo(this.map);
       node.addEventListener('click', (e) => {
         e.stopPropagation();

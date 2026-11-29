@@ -5,6 +5,7 @@ export const SAFETY_STORAGE_KEY = 'localtrace.safety.v1';
 export type WebhookPlatform = 'wecom' | 'feishu' | 'dingtalk' | 'telegram' | 'ntfy' | 'bark' | 'custom';
 export type PreferredNavMap = 'all' | 'amap' | 'google' | 'apple' | 'baidu';
 export type CheckInKind = 'checkin' | 'sos' | 'test';
+export type SmtpSecurity = 'ssl' | 'starttls';
 
 export interface WebhookConfig {
   id: string;
@@ -35,6 +36,12 @@ export interface SafetySettings {
   relayToken: string;
   emailEnabled: boolean;
   emailMode: 'mailto' | 'relay';
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecurity: SmtpSecurity;
+  smtpUsername: string;
+  smtpPassword: string;
+  smtpFrom: string;
   webhooks: WebhookConfig[];
   autoCheckInIntervalMin: 0 | 15 | 30 | 60;
   lowBatteryThreshold: 0 | 10 | 15 | 20;
@@ -78,6 +85,12 @@ export function defaultSafetySettings(): SafetySettings {
     relayToken: '',
     emailEnabled: true,
     emailMode: 'mailto',
+    smtpHost: '',
+    smtpPort: 465,
+    smtpSecurity: 'ssl',
+    smtpUsername: '',
+    smtpPassword: '',
+    smtpFrom: '',
     webhooks: [],
     autoCheckInIntervalMin: 0,
     lowBatteryThreshold: 0,
@@ -107,6 +120,11 @@ function text(value: unknown, max = 2048): string {
 
 function oneOf<T extends string | number>(value: unknown, values: readonly T[], fallback: T): T {
   return values.includes(value as T) ? value as T : fallback;
+}
+
+function boundedSmtpPort(value: unknown): number {
+  const port = Number(value);
+  return Number.isInteger(port) && port >= 1 && port <= 65_535 ? port : 465;
 }
 
 function normalizeEmails(value: unknown): string[] {
@@ -182,6 +200,12 @@ export function normalizeSafetySettings(value: unknown): SafetySettings {
     relayToken: text(raw.relayToken, 2048),
     emailEnabled: raw.emailEnabled !== false,
     emailMode: oneOf(raw.emailMode, ['mailto', 'relay'] as const, 'mailto'),
+    smtpHost: text(raw.smtpHost, 253).toLowerCase(),
+    smtpPort: boundedSmtpPort(raw.smtpPort),
+    smtpSecurity: oneOf(raw.smtpSecurity, ['ssl', 'starttls'] as const, 'ssl'),
+    smtpUsername: text(raw.smtpUsername, 254),
+    smtpPassword: typeof raw.smtpPassword === 'string' ? raw.smtpPassword.slice(0, 1024) : '',
+    smtpFrom: text(raw.smtpFrom, 254),
     webhooks,
     autoCheckInIntervalMin: oneOf(raw.autoCheckInIntervalMin, CHECK_IN_INTERVALS, 0),
     lowBatteryThreshold: oneOf(raw.lowBatteryThreshold, LOW_BATTERY_THRESHOLDS, 0),
@@ -225,12 +249,28 @@ export function needsRelay(settings: SafetySettings): boolean {
       || Boolean(webhook.relayProxyUrl?.trim())));
 }
 
+function validSmtpHost(host: string): boolean {
+  return host.length <= 253
+    && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(host);
+}
+
 export function validateEmailChannel(settings: SafetySettings): string[] {
   if (!settings.emailEnabled) return [];
   const errors = settings.emergencyEmails
     .filter((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     .map(() => 'email');
-  if (settings.emailMode === 'relay' && !/^https:\/\//i.test(settings.relayProxyUrl)) errors.push('relayProxyUrl');
+  if (settings.emailMode !== 'relay') return [...new Set(errors)];
+  if (!/^https:\/\//i.test(settings.relayProxyUrl)) errors.push('relayProxyUrl');
+  const smtpConfigured = Boolean(settings.smtpHost || settings.smtpUsername || settings.smtpPassword || settings.smtpFrom);
+  if (smtpConfigured) {
+    if (!validSmtpHost(settings.smtpHost)) errors.push('smtpHost');
+    if (!Number.isInteger(settings.smtpPort) || settings.smtpPort < 1 || settings.smtpPort > 65_535) errors.push('smtpPort');
+    if ((settings.smtpSecurity === 'ssl' && settings.smtpPort !== 465)
+      || (settings.smtpSecurity === 'starttls' && settings.smtpPort !== 587)) errors.push('smtpSecurity');
+    if (!settings.smtpUsername || /[\r\n\0]/.test(settings.smtpUsername)) errors.push('smtpUsername');
+    if (!settings.smtpPassword.trim() || /[\r\n\0]/.test(settings.smtpPassword)) errors.push('smtpPassword');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.smtpFrom)) errors.push('smtpFrom');
+  }
   return [...new Set(errors)];
 }
 

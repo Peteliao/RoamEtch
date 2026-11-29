@@ -55,6 +55,12 @@ function validationText(code: string): string {
   if (code === 'email' || code.startsWith('email:') || code === 'email-required') return t('safety.errEmail');
   if (code === 'emergencyPhone') return t('safety.errPhone');
   if (code === 'relayProxyUrl' || code.endsWith(':relayProxyUrl')) return t('safety.errRelay');
+  if (code === 'smtpHost') return t('safety.errSmtpHost');
+  if (code === 'smtpPort') return t('safety.errSmtpPort');
+  if (code === 'smtpSecurity') return t('safety.errSmtpSecurity');
+  if (code === 'smtpUsername') return t('safety.errSmtpUsername');
+  if (code === 'smtpPassword') return t('safety.errSmtpPassword');
+  if (code === 'smtpFrom') return t('safety.errSmtpFrom');
   if (code.endsWith(':tg-token')) return t('safety.errTgToken');
   if (code.endsWith(':tg-chat-id')) return t('safety.errTgChatId');
   if (code.endsWith(':tg-thread')) return t('safety.errTgThread');
@@ -89,6 +95,37 @@ export function createSafetySettingsCard() {
   ], t('safety.emailMode'));
   const relayUrl = el('input', { type: 'url', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://relay.example.com' });
   const relayToken = el('input', { type: 'password', autocomplete: 'new-password', spellcheck: 'false' });
+  const smtpHost = el('input', { type: 'text', maxlength: '253', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'smtp.qq.com' });
+  const smtpPort = el('input', { type: 'number', min: '1', max: '65535', step: '1', inputmode: 'numeric' });
+  const smtpSecurity = select('ssl', [
+    ['ssl', t('safety.smtpSsl')], ['starttls', t('safety.smtpStarttls')]
+  ], t('safety.smtpSecurity'));
+  const smtpUsername = el('input', { type: 'text', maxlength: '254', inputmode: 'email', autocomplete: 'username', spellcheck: 'false', placeholder: 'name@qq.com' });
+  const smtpPassword = el('input', { type: 'password', maxlength: '1024', autocomplete: 'new-password', spellcheck: 'false' });
+  const smtpFrom = el('input', { type: 'email', maxlength: '254', autocomplete: 'email', spellcheck: 'false', placeholder: 'name@qq.com' });
+  const qqPreset = el('button', { class: 'btn sm', type: 'button' }, icon('check', 14), t('safety.smtpQqPreset'));
+  const smtpSection = el('section', { class: 'safety-smtp-section' },
+    el('div', { class: 'small faint' }, t('safety.smtpTransportHint')),
+    field(t('safety.smtpHost'), t('safety.smtpHostHint'), smtpHost),
+    el('div', { class: 'row wrap' }, qqPreset, el('span', { class: 'small faint' }, t('safety.smtpQqHint'))),
+    el('div', { class: 'safety-smtp-row' },
+      field(t('safety.smtpPort'), t('safety.smtpPortHint'), smtpPort),
+      field(t('safety.smtpSecurity'), t('safety.smtpSecurityHint'), smtpSecurity)),
+    field(t('safety.smtpUsername'), t('safety.smtpUsernameHint'), smtpUsername),
+    field(t('safety.smtpPassword'), t('safety.smtpPasswordHint'), smtpPassword),
+    field(t('safety.smtpFrom'), t('safety.smtpFromHint'), smtpFrom));
+  const emailRelaySection = el('section', { class: 'safety-email-relay' },
+    el('div', { class: 'small faint' }, t('safety.emailRelayHint')),
+    field(t('safety.relayProxyUrl'), t('safety.relayProxyHint'), relayUrl),
+    field(t('safety.relayToken'), t('safety.relayTokenHint'), relayToken),
+    smtpSection);
+  qqPreset.onclick = () => {
+    smtpHost.value = 'smtp.qq.com';
+    smtpPort.value = '465';
+    smtpSecurity.value = 'ssl';
+    emailStatus.textContent = '';
+  };
+  smtpSecurity.onchange = () => { smtpPort.value = smtpSecurity.value === 'ssl' ? '465' : '587'; };
   const autoInterval = select('0', [
     ['0', t('safety.intervalOff')], ['15', t('safety.interval15')],
     ['30', t('safety.interval30')], ['60', t('safety.interval60')]
@@ -130,6 +167,12 @@ export function createSafetySettingsCard() {
       emailMode: emailMode.value as SafetySettings['emailMode'],
       relayProxyUrl: relayUrl.value.trim(),
       relayToken: relayToken.value.trim(),
+      smtpHost: smtpHost.value.trim(),
+      smtpPort: Number(smtpPort.value),
+      smtpSecurity: smtpSecurity.value as SafetySettings['smtpSecurity'],
+      smtpUsername: smtpUsername.value.trim(),
+      smtpPassword: smtpPassword.value,
+      smtpFrom: smtpFrom.value.trim(),
       autoCheckInIntervalMin: Number(autoInterval.value) as SafetySettings['autoCheckInIntervalMin'],
       lowBatteryThreshold: Number(lowBattery.value) as SafetySettings['lowBatteryThreshold'],
       sosFeedback: feedback.checked
@@ -164,7 +207,13 @@ export function createSafetySettingsCard() {
       emergencyEmails: candidate.emergencyEmails,
       emailMode: candidate.emailMode,
       relayProxyUrl: candidate.relayProxyUrl,
-      relayToken: candidate.relayToken
+      relayToken: candidate.relayToken,
+      smtpHost: candidate.smtpHost,
+      smtpPort: candidate.smtpPort,
+      smtpSecurity: candidate.smtpSecurity,
+      smtpUsername: candidate.smtpUsername,
+      smtpPassword: candidate.smtpPassword,
+      smtpFrom: candidate.smtpFrom
     });
     draft = {
       ...draft,
@@ -172,7 +221,13 @@ export function createSafetySettingsCard() {
       emergencyEmails: saved.emergencyEmails,
       emailMode: saved.emailMode,
       relayProxyUrl: saved.relayProxyUrl,
-      relayToken: saved.relayToken
+      relayToken: saved.relayToken,
+      smtpHost: saved.smtpHost,
+      smtpPort: saved.smtpPort,
+      smtpSecurity: saved.smtpSecurity,
+      smtpUsername: saved.smtpUsername,
+      smtpPassword: saved.smtpPassword,
+      smtpFrom: saved.smtpFrom
     };
     emailStatus.textContent = t('safety.channelSaved');
     toast(t('safety.saved'), 'ok', 1800);
@@ -256,6 +311,13 @@ export function createSafetySettingsCard() {
     emailMode.value = draft.emailMode;
     relayUrl.value = draft.relayProxyUrl;
     relayToken.value = draft.relayToken;
+    smtpHost.value = draft.smtpHost;
+    smtpPort.value = String(draft.smtpPort);
+    smtpSecurity.value = draft.smtpSecurity;
+    smtpUsername.value = draft.smtpUsername;
+    smtpPassword.value = draft.smtpPassword;
+    smtpFrom.value = draft.smtpFrom;
+    emailRelaySection.hidden = draft.emailMode !== 'relay';
     autoInterval.value = String(draft.autoCheckInIntervalMin);
     lowBattery.value = String(draft.lowBatteryThreshold);
     feedback.checked = draft.sosFeedback;
@@ -405,7 +467,9 @@ export function createSafetySettingsCard() {
     if (!persist()) return;
     await sendSafetyNow('test');
   };
-  for (const input of [senderAlias, emails, emailEnabled, phone, navMap, emailMode, relayUrl, relayToken, autoInterval, lowBattery, feedback]) {
+  emailMode.addEventListener('change', () => { emailRelaySection.hidden = emailMode.value !== 'relay'; });
+  for (const input of [senderAlias, emails, emailEnabled, phone, navMap, emailMode, relayUrl, relayToken,
+    smtpHost, smtpPort, smtpSecurity, smtpUsername, smtpPassword, smtpFrom, autoInterval, lowBattery, feedback]) {
     input.addEventListener('input', () => { errors.hidden = true; emailStatus.textContent = ''; });
   }
 
@@ -421,8 +485,7 @@ export function createSafetySettingsCard() {
       switchRow(t('safety.emailEnabled'), t('safety.emailEnabledHint'), emailEnabled),
       field(t('safety.emergencyEmails'), t('safety.emergencyEmailsHint'), emails),
       field(t('safety.emailMode'), t('safety.emailModeHint'), emailMode),
-      field(t('safety.relayProxyUrl'), t('safety.relayProxyHint'), relayUrl),
-      field(t('safety.relayToken'), t('safety.relayTokenHint'), relayToken),
+      emailRelaySection,
       el('div', { class: 'row wrap', style: { marginTop: '8px' } }, emailSave, emailTest),
       emailStatus),
     field(t('safety.emergencyPhone'), t('safety.emergencyPhoneHint'), phone),

@@ -111,8 +111,12 @@ async function postJson(
       body: typeof body === 'string' ? body : JSON.stringify(body),
       signal: controller.signal,
       credentials: 'omit',
-      referrerPolicy: 'no-referrer'
+      referrerPolicy: 'no-referrer',
+      redirect: 'manual'
     });
+    if (response.status >= 300 && response.status < 400) {
+      return { channel: url, ok: false, detail: 'redirect-rejected', fallback: 'copy' };
+    }
     const { detail, messageId } = await responseInfo(response);
     return {
       channel: url,
@@ -442,9 +446,19 @@ async function sendRelayEmail(
     return { channel: 'email', ok: false, detail: 'relay-required', fallback: 'mailto' };
   }
   const message = buildSafetyMessage(position, settings, kind, language);
+  const smtp = settings.smtpHost || settings.smtpUsername || settings.smtpPassword || settings.smtpFrom
+    ? {
+        host: settings.smtpHost,
+        port: settings.smtpPort,
+        secure: settings.smtpSecurity === 'ssl',
+        user: settings.smtpUsername,
+        pass: settings.smtpPassword,
+        from: settings.smtpFrom
+      }
+    : undefined;
   const result = await postJson(
     `${relayBase(settings.relayProxyUrl)}/api/notify/email`,
-    { to: settings.emergencyEmails, subject: message.subject, text: message.text },
+    { to: settings.emergencyEmails, subject: message.subject, text: message.text, ...(smtp ? { smtp } : {}) },
     settings.relayToken ? { Authorization: `Bearer ${settings.relayToken}` } : {},
     options
   );

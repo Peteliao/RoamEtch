@@ -407,6 +407,7 @@ function validEmail(address) {
 }
 
 function validateEmailPayload(data) {
+  if (Object.hasOwn(data, 'smtp')) throw new RelayError('smtp-request-unsupported');
   if (!Array.isArray(data.to) || !data.to.length || data.to.length > MAX_RECIPIENTS
     || data.to.some((address) => typeof address !== 'string' || !validEmail(address.trim()))) {
     throw new RelayError('invalid-recipient');

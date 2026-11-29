@@ -4,6 +4,26 @@ import { blockExternal, gotoTab, openDemo } from './utils';
 test('finished trip map auto-fits the full track and manual overview restores it', async ({ page }) => {
   await blockExternal(page);
   await openDemo(page);
+  const overviewMarkers = await page.locator('.analysis-overview .wp-marker').evaluateAll((nodes) => nodes.map((node) => {
+    const rect = node.getBoundingClientRect();
+    const container = node.closest('.maplibregl-map')!.getBoundingClientRect();
+    const matrix = new DOMMatrix(getComputedStyle(node).transform);
+    return {
+      anchorX: rect.left + rect.width / 2 - container.left - matrix.m41,
+      anchorY: rect.top + rect.height / 2 - container.top - matrix.m42,
+      halfWidth: rect.width / 2,
+      halfHeight: rect.height / 2,
+      scale: getComputedStyle(node).scale,
+      transform: (node as HTMLElement).style.transform
+    };
+  }));
+  expect(overviewMarkers.length).toBeGreaterThan(0);
+  for (const marker of overviewMarkers) {
+    expect(marker.scale).toBe('none');
+    expect(marker.transform).toContain('translate(-50%, -50%)');
+    expect(Math.abs(marker.anchorX - marker.halfWidth)).toBeLessThan(0.75);
+    expect(Math.abs(marker.anchorY - marker.halfHeight)).toBeLessThan(0.75);
+  }
   await page.locator('#trip-detail').getByRole('button', { name: '在地图查看' }).click();
   await expect(page.locator('.view-trip-bar')).toBeVisible();
   const framing = () => page.evaluate(async () => {
@@ -97,13 +117,21 @@ test('saved track redraw keeps an exact waypoint on the line after overview and 
           : 0;
         distance = Math.min(distance, Math.hypot(point.x - start.x - amount * dx, point.y - start.y - amount * dy));
       }
-      const marker = track.wpMarkers.get(waypoint.id).getLngLat();
+      const marker = track.wpMarkers.get(waypoint.id);
+      const markerLngLat = marker.getLngLat();
+      const markerRect = marker.getElement().getBoundingClientRect();
+      const mapRect = track.container.getBoundingClientRect();
+      const visualCenterOffset = Math.hypot(
+        markerRect.left + markerRect.width / 2 - mapRect.left - point.x,
+        markerRect.top + markerRect.height / 2 - mapRect.top - point.y
+      );
       return {
         count: coordinates.length,
         distance,
+        visualCenterOffset,
         containsExact: coordinates.some((coordinate: any) =>
           Math.abs(coordinate[0] - lon) < 1e-8 && Math.abs(coordinate[1] - lat) < 1e-8),
-        markerDistance: Math.hypot(marker.lng - lon, marker.lat - lat)
+        markerDistance: Math.hypot(markerLngLat.lng - lon, markerLngLat.lat - lat)
       };
     });
 
@@ -111,12 +139,14 @@ test('saved track redraw keeps an exact waypoint on the line after overview and 
     await expect.poll(async () => (await alignment()).distance).toBeLessThanOrEqual(2.5);
     expect((await alignment()).count).toBeGreaterThan(1);
     expect((await alignment()).markerDistance).toBeLessThan(1e-8);
+    expect((await alignment()).visualCenterOffset).toBeLessThan(0.75);
 
     await page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.zoomTo(16, { duration: 0 }));
     await expect.poll(() => page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.isMoving())).toBe(false);
     await expect.poll(async () => (await alignment()).count).toBe(401);
     expect((await alignment()).containsExact).toBe(true);
     expect((await alignment()).distance).toBeLessThanOrEqual(0.1);
+    expect((await alignment()).visualCenterOffset).toBeLessThan(0.75);
 
     await page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.zoomTo(9, { duration: 0 }));
     await expect.poll(() => page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.isMoving())).toBe(false);
@@ -124,6 +154,7 @@ test('saved track redraw keeps an exact waypoint on the line after overview and 
     await page.locator('#view-record .iconbtn[title="全览轨迹"]').click();
     await expect.poll(() => page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.isMoving())).toBe(false);
     await expect.poll(async () => (await alignment()).distance).toBeLessThanOrEqual(2.5);
+    expect((await alignment()).visualCenterOffset).toBeLessThan(0.75);
   } finally {
     if (tripId) await page.evaluate(async (id) => {
       await window.__lt.store.deleteTrip(id);

@@ -623,6 +623,73 @@ test('loads the configured Nodemailer transport and maps connection failures saf
   await expectNotifyError(response, 502, 'mail-failed');
 });
 
+test('accepts allowlisted request SMTP only when explicitly enabled and validates TLS settings', async (t) => {
+  const sent = [];
+  const logs = [];
+  const smtp = {
+    host: 'smtp.qq.com', port: 465, secure: true,
+    user: 'alerts@qq.com', pass: 'private-smtp-code', from: 'alerts@qq.com'
+  };
+  const mail = { to: ['family@example.com'], subject: 'Safety check-in', text: 'Test location', smtp };
+  const base = await startNotifyRelay(t, {
+    smtpRequestEnabled: true,
+    smtpAllowedHosts: ['smtp.qq.com', '127.0.0.1'],
+    sendMail: async (message) => { sent.push(message); },
+    log: (line) => logs.push(line)
+  });
+  const success = await postNotify(base, '/api/notify/email', mail);
+  assert.equal(success.status, 200);
+  assert.deepEqual(sent, [{
+    from: 'alerts@qq.com', to: ['family@example.com'], subject: 'Safety check-in', text: 'Test location'
+  }]);
+
+  const invalid = [
+    [{ ...mail, smtp: { ...smtp, host: 'smtp.example.com' } }, 403, 'host-not-allowed'],
+    [{ ...mail, smtp: { ...smtp, host: '127.0.0.1' } }, 403, 'ssrf-blocked'],
+    [{ ...mail, smtp: { ...smtp, port: 25, secure: false } }, 400, 'invalid-smtp'],
+    [{ ...mail, smtp: { ...smtp, port: 587 } }, 400, 'invalid-smtp'],
+    [{ ...mail, smtp: { ...smtp, from: 'not-an-email' } }, 400, 'invalid-smtp'],
+    [{ ...mail, smtp: { ...smtp, pass: '' } }, 400, 'invalid-smtp'],
+    [{ ...mail, smtp: { ...smtp, pass: '   ' } }, 400, 'invalid-smtp']
+  ];
+  for (const [body, status, code] of invalid) {
+    await expectNotifyError(await postNotify(base, '/api/notify/email', body), status, code);
+  }
+  assert.equal(sent.length, 1);
+  const auditText = `${logs.join('\n')}\n${await success.clone().text()}`;
+  for (const secret of ['alerts@qq.com', 'family@example.com', 'private-smtp-code', NOTIFY_TOKEN]) {
+    assert.equal(auditText.includes(secret), false);
+  }
+
+  let disabledSends = 0;
+  const disabled = await startNotifyRelay(t, {
+    sendMail: async () => { disabledSends++; }
+  });
+  await expectNotifyError(await postNotify(disabled, '/api/notify/email', mail), 403, 'smtp-request-disabled');
+  assert.equal(disabledSends, 0);
+});
+
+test('Worker rejects request-level SMTP instead of silently ignoring credentials', async () => {
+  const response = await safetyWorker.fetch(new Request('https://relay.example/api/notify/email', {
+    method: 'POST',
+    headers: {
+      origin: 'https://peteliao.github.io',
+      authorization: 'Bearer test-token',
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({
+      to: ['family@example.com'], subject: 'Safety check-in', text: 'Test location',
+      smtp: { host: 'smtp.qq.com', port: 465, secure: true, user: 'alerts@qq.com', pass: 'private-code', from: 'alerts@qq.com' }
+    })
+  }), {
+    SAFETY_NOTIFY_ENABLED: '1',
+    SAFETY_NOTIFY_TOKEN: 'test-token',
+    SAFETY_SMTP_FROM: 'alerts@qq.com'
+  });
+  await expectNotifyError(response, 400, 'smtp-request-unsupported');
+  assert.equal((await response.clone().text()).includes('private-code'), false);
+});
+
 test('rate limits notify requests per client IP', async (t) => {
   const base = await startNotifyRelay(t, { rateLimit: 2, rateWindowMs: 60_000 });
   for (let index = 0; index < 2; index++) {
@@ -648,6 +715,26 @@ test('times out injected webhook delivery without exposing details', async (t) =
   });
   await expectNotifyError(response, 504, 'upstream-timeout');
   assert.equal((await response.clone().text()).includes('secret-timeout-detail'), false);
+});
+
+test('times out email delivery through the abort signal without exposing details', async (t) => {
+  let aborted = false;
+  const base = await startNotifyRelay(t, {
+    from: 'safety@example.com',
+    timeoutMs: 20,
+    sendMail: async (_message, signal) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => {
+        aborted = true;
+        reject(new Error('secret-smtp-timeout-detail'));
+      }, { once: true });
+    })
+  });
+  const response = await postNotify(base, '/api/notify/email', {
+    to: ['family@example.com'], subject: 'Safety check-in', text: 'Test location'
+  });
+  await expectNotifyError(response, 504, 'mail-timeout');
+  assert.equal(aborted, true);
+  assert.equal((await response.clone().text()).includes('secret-smtp-timeout-detail'), false);
 });
 
 const TG_TOKEN = '123456:abcdefghijklmnopqrstuvwxyz123456';

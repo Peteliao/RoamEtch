@@ -232,6 +232,43 @@ describe('safety settings card', () => {
     expect(document.querySelector('.safety-channel-section .safety-webhook-status')?.textContent).toBe('safety.channelSaved');
   });
 
+  it('offers a QQ SMTP preset and keeps its authorization code separate from the relay token', () => {
+    saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
+    mount();
+    const mode = field('safety.emailMode') as HTMLSelectElement;
+    mode.value = 'relay';
+    mode.dispatchEvent(new Event('change'));
+    expect(document.querySelector('.safety-email-relay')).not.toHaveProperty('hidden', true);
+    button('safety.smtpQqPreset').click();
+    expect(field('safety.smtpHost')).toHaveProperty('value', 'smtp.qq.com');
+    expect(field('safety.smtpPort')).toHaveProperty('value', '465');
+    expect(field('safety.smtpSecurity')).toHaveProperty('value', 'ssl');
+    expect(field('safety.smtpPassword').getAttribute('type')).toBe('password');
+
+    (field('safety.emergencyEmails') as HTMLTextAreaElement).value = 'family@example.com';
+    (field('safety.relayProxyUrl') as HTMLInputElement).value = 'https://relay.example.com';
+    (field('safety.relayToken') as HTMLInputElement).value = 'relay-token';
+    (field('safety.smtpUsername') as HTMLInputElement).value = 'alerts@qq.com';
+    (field('safety.smtpPassword') as HTMLInputElement).value = '  smtp-authorization-code  ';
+    (field('safety.smtpFrom') as HTMLInputElement).value = 'alerts@qq.com';
+    const security = field('safety.smtpSecurity') as HTMLSelectElement;
+    security.value = 'starttls';
+    security.dispatchEvent(new Event('change'));
+    expect(field('safety.smtpPort')).toHaveProperty('value', '587');
+    button('safety.channelSave').click();
+
+    expect(loadSafetySettings()).toMatchObject({
+      emailMode: 'relay', relayToken: 'relay-token', smtpHost: 'smtp.qq.com', smtpPort: 587,
+      smtpSecurity: 'starttls', smtpUsername: 'alerts@qq.com',
+      smtpPassword: '  smtp-authorization-code  ', smtpFrom: 'alerts@qq.com'
+    });
+    expect(document.body.textContent).not.toContain('smtp-authorization-code');
+    expect(document.body.textContent).not.toContain('relay-token');
+    document.body.innerHTML = '';
+    mount();
+    expect(field('safety.smtpPassword')).toHaveProperty('value', '  smtp-authorization-code  ');
+  });
+
   it('configures and persists TG credentials, topic and native location without displaying the token', async () => {
     saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
     mount();

@@ -4,6 +4,25 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.14.1] - 2026-11-29
+
+### Added
+
+- Added complete SMTP email transport settings, including QQ Mail presets for
+  SSL/465 and STARTTLS/587, full-address usernames and senders, and SMTP authorization codes.
+
+### Fixed
+
+- Kept waypoint icons centered on their track coordinates in overview, recording,
+  and editing maps, including while zoom scaling changes marker size.
+- Kept SMTP credentials separate from relay tokens and preserved authorization-code whitespace.
+
+### Changed
+
+- Hardened optional request-level SMTP in the Node relay with explicit opt-in, host
+  allowlisting, public-DNS pinning, TLS validation, delivery timeouts, and redirect rejection.
+  The Cloudflare Worker now explicitly rejects unsupported request-level SMTP.
+
 ## [3.14.0] - 2026-11-28
 
 ### Added

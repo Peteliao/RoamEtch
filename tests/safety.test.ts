@@ -116,6 +116,62 @@ describe('safety settings', () => {
     expect(safety.validateSafetySettings(settings)).toContain('relayProxyUrl');
   });
 
+  it('normalizes and validates a complete QQ SMTP configuration independently', () => {
+    const settings = safety.normalizeSafetySettings({
+      ...enabledSettings(),
+      emailMode: 'relay',
+      relayProxyUrl: 'https://relay.example.com',
+      relayToken: 'relay-token',
+      smtpHost: 'SMTP.QQ.COM',
+      smtpPort: 465,
+      smtpSecurity: 'ssl',
+      smtpUsername: 'alerts@qq.com',
+      smtpPassword: 'smtp-authorization-code',
+      smtpFrom: 'alerts@qq.com'
+    });
+    expect(settings).toMatchObject({
+      smtpHost: 'smtp.qq.com', smtpPort: 465, smtpSecurity: 'ssl',
+      smtpUsername: 'alerts@qq.com', smtpPassword: 'smtp-authorization-code', smtpFrom: 'alerts@qq.com'
+    });
+    expect(settings.relayToken).toBe('relay-token');
+    expect(safety.validateEmailChannel(settings)).toEqual([]);
+    settings.smtpPort = 587;
+    expect(safety.validateEmailChannel(settings)).toContain('smtpSecurity');
+    settings.smtpSecurity = 'starttls';
+    expect(safety.validateEmailChannel(settings)).toEqual([]);
+    settings.smtpPassword = '';
+    expect(safety.validateEmailChannel(settings)).toContain('smtpPassword');
+  });
+
+  it('preserves SMTP password whitespace and rejects whitespace-only passwords', () => {
+    const password = '  smtp-authorization-code  ';
+    const settings = safety.normalizeSafetySettings({
+      ...enabledSettings(),
+      emailMode: 'relay',
+      relayProxyUrl: 'https://relay.example.com',
+      smtpHost: 'smtp.qq.com',
+      smtpPort: 465,
+      smtpSecurity: 'ssl',
+      smtpUsername: 'alerts@qq.com',
+      smtpPassword: password,
+      smtpFrom: 'alerts@qq.com'
+    });
+    safety.saveSafetySettings(settings);
+    expect(safety.loadSafetySettings().smtpPassword).toBe(password);
+    expect(safety.validateEmailChannel(settings)).toEqual([]);
+    settings.smtpPassword = '   ';
+    expect(safety.validateEmailChannel(settings)).toContain('smtpPassword');
+  });
+
+  it('requires every SMTP field once any request-level SMTP setting is supplied', () => {
+    const settings = { ...enabledSettings(), emailMode: 'relay' as const, relayProxyUrl: 'https://relay.example.com' };
+    expect(safety.validateEmailChannel(settings)).toEqual([]);
+    settings.smtpHost = 'smtp.qq.com';
+    expect(safety.validateEmailChannel(settings)).toEqual(expect.arrayContaining([
+      'smtpUsername', 'smtpPassword', 'smtpFrom'
+    ]));
+  });
+
   it('requires HTTPS for relay and webhook transport', () => {
     const settings = enabledSettings();
     settings.webhooks = [{ ...safety.createWebhook('ntfy'), url: 'http://ntfy.sh/roametch' }];
@@ -323,6 +379,65 @@ describe('safety notifier', () => {
     });
     expect(fetchImpl).toHaveBeenCalledOnce();
     expect(fetchImpl.mock.calls[0][0]).toBe('https://email-relay.example.com/api/notify/email');
+  });
+
+  it('sends QQ SMTP settings as a separate relay payload without exposing credentials', async () => {
+    const settings = {
+      ...enabledSettings(),
+      emailMode: 'relay' as const,
+      relayProxyUrl: 'https://email-relay.example.com',
+      relayToken: 'private-relay-token',
+      smtpHost: 'smtp.qq.com',
+      smtpPort: 465,
+      smtpSecurity: 'ssl' as const,
+      smtpUsername: 'alerts@qq.com',
+      smtpPassword: 'private-smtp-authorization-code',
+      smtpFrom: 'alerts@qq.com'
+    };
+    const fetchImpl = vi.fn(async () => new Response('{"ok":true}', {
+      status: 200, headers: { 'content-type': 'application/json' }
+    }));
+    const result = await notifier.sendEmailTest(settings, position, 'en', { fetchImpl: fetchImpl as any });
+    expect(result).toEqual({ channel: 'email', ok: true, detail: 'ok' });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://email-relay.example.com/api/notify/email');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer private-relay-token');
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      to: ['family@example.com'],
+      smtp: {
+        host: 'smtp.qq.com', port: 465, secure: true,
+        user: 'alerts@qq.com', pass: 'private-smtp-authorization-code', from: 'alerts@qq.com'
+      }
+    });
+    expect(JSON.stringify(result)).not.toContain('private-smtp-authorization-code');
+    expect(JSON.stringify(result)).not.toContain('private-relay-token');
+  });
+
+  it('rejects relay redirects without replaying credential payloads', async () => {
+    const settings = {
+      ...enabledSettings(),
+      emailMode: 'relay' as const,
+      relayProxyUrl: 'https://email-relay.example.com',
+      relayToken: 'private-relay-token',
+      smtpHost: 'smtp.qq.com',
+      smtpPort: 465,
+      smtpSecurity: 'ssl' as const,
+      smtpUsername: 'alerts@qq.com',
+      smtpPassword: 'private-smtp-authorization-code',
+      smtpFrom: 'alerts@qq.com'
+    };
+    const fetchImpl = vi.fn(async () => new Response(null, {
+      status: 307,
+      headers: { location: 'https://redirect-target.example.com/api/notify/email' }
+    }));
+    const result = await notifier.sendEmailTest(settings, position, 'en', { fetchImpl: fetchImpl as any });
+    expect(result).toEqual({
+      channel: 'email', ok: false, detail: 'redirect-rejected', fallback: 'mailto'
+    });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1]).toHaveProperty('redirect', 'manual');
+    expect(JSON.stringify(result)).not.toContain('private-smtp-authorization-code');
+    expect(JSON.stringify(result)).not.toContain('private-relay-token');
   });
 
   it('rejects plaintext notification requests before calling fetch', async () => {

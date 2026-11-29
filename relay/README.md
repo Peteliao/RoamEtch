@@ -115,6 +115,14 @@ upstreams are rejected before any request is sent.
 - Instead of `SAFETY_SMTP_URL`, you may set `SAFETY_SMTP_HOST`,
   `SAFETY_SMTP_PORT`, `SAFETY_SMTP_SECURE=1`, `SAFETY_SMTP_USER`,
   `SAFETY_SMTP_PASS` and `SAFETY_SMTP_FROM`.
+- To accept per-request SMTP settings from the app (including QQ Mail), the Node
+  relay also requires `SAFETY_SMTP_REQUEST_ENABLED=1` and an explicit
+  `SAFETY_SMTP_ALLOWED_HOSTS=smtp.qq.com` allowlist. Request credentials are used
+  only for that send, are never cached or logged, and are restricted to SSL/TLS
+  on port 465 or STARTTLS on port 587. The relay validates public DNS answers and
+  connects to the pinned address while preserving the hostname for TLS. This
+  mode is unavailable in the Cloudflare Worker; leaving the app's SMTP fields
+  blank keeps using the relay's server-side SMTP configuration.
 - In RoamEtch **Settings → Safety & Check-in**, set the relay base URL and token,
   then choose relay email or an enterprise webhook. `mailto:` and `sms:` remain
   device-side drafts and never pass through the relay.
@@ -125,6 +133,12 @@ upstreams are rejected before any request is sent.
 不要把令牌放进 Webhook URL。`SAFETY_RELAY_ALLOWED_HOSTS` 是精确域名/子域名白名单，
 Node 转发会拒绝私网地址并固定已校验的 DNS 结果。自建前端时需把实际来源加入
 `SAFETY_RELAY_ORIGINS`。邮件也可使用分立的 `SAFETY_SMTP_*` 变量配置。
+
+如需在应用内填写 QQ 邮箱等 SMTP 账号，Node 中继还需设置
+`SAFETY_SMTP_REQUEST_ENABLED=1`，并在 `SAFETY_SMTP_ALLOWED_HOSTS` 中显式允许
+`smtp.qq.com` 等服务商域名。请求级凭据仅用于当次发送，不缓存、不记录；只允许
+465 端口 SSL/TLS 或 587 端口 STARTTLS，并校验、固定公共 DNS 结果。Cloudflare
+Worker 不支持请求级 SMTP；应用内 SMTP 字段留空时，两种中继都继续使用服务端配置。
 
 ### Cloudflare Worker / Cloudflare Worker 模板
 

@@ -44,7 +44,8 @@ async function resetBrowserState(page: Page, path = '/') {
   const localOrigin = new URL(test.info().project.use.baseURL || 'http://127.0.0.1:5199').origin;
   await page.route('**/*', (route) => {
     const url = route.request().url();
-    if (url.startsWith('https://hooks.example.test/') || url.startsWith(`${TG_API_BASE}/`)) return route.fallback();
+    if (url.startsWith('https://hooks.example.test/') || url.startsWith(`${TG_API_BASE}/`)
+      || url.startsWith('https://relay.example.test/')) return route.fallback();
     if (url.startsWith(`${localOrigin}/`)) return route.continue();
     return route.abort();
   });
@@ -139,6 +140,30 @@ async function mockSafetyTelegram(page: Page) {
       contentType: 'application/json',
       headers: corsHeaders,
       body: JSON.stringify({ ok: true, result: { message_id: requests.length === 1 ? 321 : 322 } })
+    });
+  });
+  return requests;
+}
+
+async function mockSafetyEmail(page: Page) {
+  const requests: Array<{ body: any; headers: Record<string, string> }> = [];
+  await page.route('https://relay.example.test/**', async (route) => {
+    const request = route.request();
+    const corsHeaders = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'POST, OPTIONS',
+      'access-control-allow-headers': 'Content-Type, Authorization'
+    };
+    if (request.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
+    requests.push({ body: request.postDataJSON(), headers: request.headers() });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: corsHeaders,
+      body: '{"ok":true}'
     });
   });
   return requests;
@@ -361,6 +386,50 @@ test('email, webhook and Telegram settings save independently without leaking un
   expect(value.emailEnabled).toBe(false);
   expect(value.webhooks.find((item: any) => item.id === 'independent-webhook').enabled).toBe(true);
   expect(value.webhooks.find((item: any) => item.id === 'independent-telegram').enabled).toBe(true);
+});
+
+test('QQ SMTP settings use a separate authorization code and mocked HTTPS relay', async ({ page }) => {
+  const requests = await mockSafetyEmail(page);
+  await seedSafety(page, {
+    ...safetySettings,
+    emergencyEmails: ['family@example.com'],
+    emailMode: 'relay',
+    relayProxyUrl: 'https://relay.example.test',
+    relayToken: 'email-relay-token',
+    webhooks: []
+  });
+  const card = await openSafetyCard(page);
+  const emailSection = card.locator('.safety-channel-section');
+  await emailSection.getByRole('button', { name: '填入 QQ 邮箱参数', exact: true }).click();
+  await expect(emailSection.getByLabel('SMTP 服务器', { exact: true })).toHaveValue('smtp.qq.com');
+  await expect(emailSection.getByLabel('SMTP 端口', { exact: true })).toHaveValue('465');
+  await expect(emailSection.getByLabel('加密方式', { exact: true })).toHaveValue('ssl');
+  await expect(emailSection.getByLabel('SMTP 密码 / 授权码', { exact: true })).toHaveAttribute('type', 'password');
+  await emailSection.getByLabel('SMTP 用户名', { exact: true }).fill('alerts@qq.com');
+  await emailSection.getByLabel('SMTP 密码 / 授权码', { exact: true }).fill('private-smtp-authorization-code');
+  await emailSection.getByLabel('发件人邮箱', { exact: true }).fill('alerts@qq.com');
+  await emailSection.getByRole('button', { name: '测试邮件', exact: true }).click();
+  await expect(emailSection.locator('.safety-webhook-status')).toHaveText('邮件测试完成；如使用草稿模式，请确认后手动发送。');
+
+  expect(requests).toHaveLength(1);
+  expect(requests[0].headers.authorization).toBe('Bearer email-relay-token');
+  expect(requests[0].body).toMatchObject({
+    to: ['family@example.com'],
+    smtp: {
+      host: 'smtp.qq.com', port: 465, secure: true,
+      user: 'alerts@qq.com', pass: 'private-smtp-authorization-code', from: 'alerts@qq.com'
+    }
+  });
+  expect(await card.textContent()).not.toContain('private-smtp-authorization-code');
+  expect(await card.textContent()).not.toContain('email-relay-token');
+
+  await emailSection.getByRole('button', { name: '保存此渠道', exact: true }).click();
+  const stored = await page.evaluate(({ safetyKey, settingsKey }) => ({
+    safety: localStorage.getItem(safetyKey) || '',
+    settings: localStorage.getItem(settingsKey) || ''
+  }), { safetyKey: SAFETY_KEY, settingsKey: SETTINGS_KEY });
+  expect(stored.safety).toContain('private-smtp-authorization-code');
+  expect(stored.settings).not.toContain('private-smtp-authorization-code');
 });
 
 test('record check-in confirms while a two-second hold sends SOS without changing recording', async ({ page }) => {

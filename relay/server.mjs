@@ -165,6 +165,10 @@ function createNotifyConfig(options = {}) {
     lookup: options.lookup,
     sendMail: options.sendMail,
     smtp,
+    smtpRequestEnabled: options.smtpRequestEnabled ?? ['1', 'true'].includes(String(env.SAFETY_SMTP_REQUEST_ENABLED || '').toLowerCase()),
+    smtpAllowedHosts: parseAllowedHosts(options.smtpAllowedHosts
+      ?? env.SAFETY_SMTP_ALLOWED_HOSTS
+      ?? (smtp?.host ? [smtp.host] : [])),
     from: String(options.from ?? options.smtp?.from ?? env.SAFETY_SMTP_FROM ?? ''),
     maxBodyBytes: boundedInteger(options.maxBodyBytes, DEFAULT_MAX_BODY_BYTES, 1024, 1024 * 1024),
     timeoutMs: boundedInteger(options.timeoutMs, DEFAULT_TIMEOUT_MS, 1, 60_000),
@@ -705,6 +709,27 @@ function validEmail(address) {
     && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/.test(domain);
 }
 
+function validateRequestSmtp(value, config) {
+  if (!config.smtpRequestEnabled) throw new RelayError('smtp-request-disabled', 403);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RelayError('invalid-smtp');
+  const host = normalizeHostname(value.host);
+  if (typeof value.host !== 'string' || !host) throw new RelayError('invalid-smtp');
+  if (!hostnameAllowed(host, config.smtpAllowedHosts)) throw new RelayError('host-not-allowed', 403);
+  if ((isIP(host) && !isPublicAddress(host)) || (!isIP(host) && hostnameIsLocal(host))) {
+    throw new RelayError('ssrf-blocked', 403);
+  }
+  const port = value.port;
+  if (!Number.isInteger(port) || ![465, 587].includes(port)
+    || value.secure !== (port === 465)) throw new RelayError('invalid-smtp');
+  const user = typeof value.user === 'string' ? value.user.trim() : '';
+  const pass = typeof value.pass === 'string' ? value.pass : '';
+  const from = typeof value.from === 'string' ? value.from.trim() : '';
+  if (!user || user.length > 254 || /[\r\n\0]/.test(user)
+    || !pass.trim() || pass.length > 1024 || /[\r\n\0]/.test(pass)
+    || !validEmail(from)) throw new RelayError('invalid-smtp');
+  return { host, port, secure: value.secure, user, pass, from };
+}
+
 function validateEmailPayload(data, config) {
   if (!Array.isArray(data.to) || !data.to.length || data.to.length > config.maxRecipients
     || data.to.some((address) => typeof address !== 'string' || !validEmail(address.trim()))) {
@@ -721,43 +746,55 @@ function validateEmailPayload(data, config) {
   return {
     to: [...new Set(data.to.map((address) => address.trim()))],
     subject: data.subject.trim(),
-    text: data.text
+    text: data.text,
+    smtp: Object.hasOwn(data, 'smtp') ? validateRequestSmtp(data.smtp, config) : null
   };
 }
 
-function smtpMailer(config) {
-  if (!config.mailerPromise) {
-    config.mailerPromise = import('nodemailer').then(({ default: nodemailer }) => nodemailer.createTransport({
-      host: config.smtp.host,
-      port: config.smtp.port,
-      secure: config.smtp.secure,
-      requireTLS: !config.smtp.secure,
-      auth: config.smtp.user ? { user: config.smtp.user, pass: config.smtp.pass } : undefined,
-      connectionTimeout: config.timeoutMs,
-      greetingTimeout: config.timeoutMs,
-      socketTimeout: config.timeoutMs,
-      disableFileAccess: true,
-      disableUrlAccess: true,
-      tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' }
-    })).catch(() => {
-      config.mailerPromise = null;
-      throw new RelayError('mail-unavailable', 503);
-    });
-  }
-  return config.mailerPromise;
+async function smtpMailer(smtp, config, address = null) {
+  if (!address && config.mailerPromise) return config.mailerPromise;
+  const promise = import('nodemailer').then(({ default: nodemailer }) => nodemailer.createTransport({
+    host: address?.address || smtp.host,
+    port: smtp.port,
+    secure: smtp.secure,
+    requireTLS: !smtp.secure,
+    auth: smtp.user ? { user: smtp.user, pass: smtp.pass } : undefined,
+    connectionTimeout: config.timeoutMs,
+    greetingTimeout: config.timeoutMs,
+    socketTimeout: config.timeoutMs,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+    tls: {
+      rejectUnauthorized: true,
+      minVersion: 'TLSv1.2',
+      ...(address && !isIP(smtp.host) ? { servername: smtp.host } : {})
+    }
+  })).catch(() => {
+    if (!address) config.mailerPromise = null;
+    throw new RelayError('mail-unavailable', 503);
+  });
+  if (!address) config.mailerPromise = promise;
+  return promise;
 }
 
 async function deliverEmail(payload, config) {
-  if (!validEmail(config.from)) throw new RelayError('mail-unavailable', 503);
-  if (!config.sendMail && !config.smtp) throw new RelayError('mail-unavailable', 503);
-  const message = { from: config.from, to: payload.to, subject: payload.subject, text: payload.text };
-  await withTimeout(config, 'mail-timeout', async () => {
+  const smtp = payload.smtp || config.smtp;
+  const from = payload.smtp?.from || config.from;
+  if (!validEmail(from)) throw new RelayError('mail-unavailable', 503);
+  if (!config.sendMail && !smtp) throw new RelayError('mail-unavailable', 503);
+  const message = { from, to: payload.to, subject: payload.subject, text: payload.text };
+  await withTimeout(config, 'mail-timeout', async (signal) => {
     try {
-      if (config.sendMail) await config.sendMail(message);
-      else {
-        const mailer = await smtpMailer(config);
-        await mailer.sendMail(message);
+      if (config.sendMail) {
+        await config.sendMail(message, signal);
+        return;
       }
+      const address = payload.smtp
+        ? await resolvePublicAddress(smtp.host, config.lookup || dnsLookup, signal)
+        : null;
+      const mailer = await smtpMailer(smtp, config, address);
+      try { await mailer.sendMail({ ...message, signal }); }
+      finally { if (payload.smtp) mailer.close(); }
     } catch (error) {
       if (error instanceof RelayError) throw error;
       throw new RelayError('mail-failed', 502);
