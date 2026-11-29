@@ -207,7 +207,7 @@ function openMeteoHours(payload: any, sampledAt: number, utcOffsetSeconds: numbe
   const hourly = payload?.hourly;
   if (!Array.isArray(hourly?.time)) return [];
   const hours: WeatherHour[] = [];
-  for (let i = 0; i < hourly.time.length && hours.length < 3; i++) {
+  for (let i = 0; i < hourly.time.length && hours.length < 4; i++) {
     const time = parseTime(hourly.time[i], sampledAt, utcOffsetSeconds);
     if (time <= sampledAt + 60_000) continue;
     const value = (field: string, min: number, max: number) => bounded(hourly[field]?.[i], min, max);

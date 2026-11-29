@@ -71,6 +71,18 @@ export function createShell(root) {
   const reducedWeatherMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   topbar.append(brand, weatherChip, el('span', { class: 'spacer' }), teamButton, recButton, fsBtn, regionChip);
 
+  function syncWeatherDensity() {
+    const width = weatherChip.clientWidth;
+    weatherChip.dataset.density = width < 130 ? 'minimal'
+      : width < 240 ? 'compact'
+        : width < 350 ? 'expanded' : 'full';
+  }
+  const weatherResizeObserver = window.ResizeObserver
+    ? new window.ResizeObserver(syncWeatherDensity)
+    : null;
+  weatherResizeObserver?.observe(weatherChip);
+  if (!weatherResizeObserver) window.addEventListener('resize', syncWeatherDensity);
+
   const viewsBox = el('div', { class: 'views' });
   const tabbar = el('div', { class: 'tabbar', role: 'tablist' });
   root.append(topbar, viewsBox, tabbar);
@@ -124,6 +136,7 @@ export function createShell(root) {
     weatherChip.hidden = !get('weatherEnabled');
     if (resetFrame) weatherFrameIndex = 0;
     if (weatherChip.hidden) {
+      syncWeatherDensity();
       syncWeatherRotation();
       return;
     }
@@ -139,16 +152,26 @@ export function createShell(root) {
       );
       weatherChip.title = t('weather.title');
       weatherChip.setAttribute('aria-label', weatherChip.title);
+      syncWeatherDensity();
       syncWeatherRotation();
       return;
     }
     const info = presentation!;
     if (!info.frames.length || weatherFrameIndex >= info.frames.length) weatherFrameIndex = 0;
     const frame = info.frames[weatherFrameIndex];
+    const metric = (label: string) => info.metrics.find((item) => item.label === label)?.value;
+    const extras: HTMLElement[] = [];
+    if (current.summary.apparent != null) extras.push(el('span', { class: 'weather-extra weather-feels', 'aria-hidden': 'true' },
+      `${t('weather.feelsLike')} ${weatherTemperature(current.summary.apparent, get('units'))}`));
+    if (current.summary.gust != null) extras.push(el('span', { class: 'weather-extra weather-gust', 'aria-hidden': 'true' },
+      `${t('weather.gust')} ${metric(t('weather.gust'))}`));
+    if (current.summary.rain != null) extras.push(el('span', { class: 'weather-extra weather-rain', 'aria-hidden': 'true' },
+      `${t('weather.rainProbability')} ${Math.round(current.summary.rain)}%`));
     weatherChip.dataset.frame = String(weatherFrameIndex);
     weatherChip.append(
       el('span', { class: 'weather-icon', 'aria-hidden': 'true' }, weatherState.fetching ? '…' : frame.icon),
-      el('span', { class: 'weather-condition', 'aria-hidden': 'true' }, frame.title)
+      el('span', { class: 'weather-condition', 'aria-hidden': 'true' }, frame.title),
+      ...extras
     );
     const detail = [
       `${frame.title} · ${frame.detail}`,
@@ -166,6 +189,7 @@ export function createShell(root) {
       weatherChip.removeAttribute('role');
       weatherChip.removeAttribute('aria-live');
     }
+    syncWeatherDensity();
     syncWeatherRotation();
   }
 

@@ -78,7 +78,7 @@ describe('live weather providers', () => {
     expect(params.get('hourly')).toContain('uv_index');
   });
 
-  it('uses the current hour probability, interval rain rate, provider timezone and next three hours', async () => {
+  it('uses the current hour probability, interval rain rate, provider timezone and next four hours', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-29T01:15:00Z'));
     const fetchMock = vi.fn(async (_input: any, _init?: any) => response({
@@ -90,12 +90,12 @@ describe('live weather providers', () => {
         apparent_temperature: 16, visibility: 15000, uv_index: 2
       },
       hourly: {
-        time: ['2026-11-29T08:00', '2026-11-29T09:00', '2026-11-29T10:00', '2026-11-29T11:00', '2026-11-29T12:00'],
-        temperature_2m: [17, 18, 19, 20, 21], weather_code: [3, 61, 61, 3, 0],
-        precipitation: [0, 2, 1, 0, 0], precipitation_probability: [70, 10, 80, 90, 40],
-        wind_speed_10m: [8, 9, 10, 11, 12], wind_gusts_10m: [14, 18, 20, 22, 24],
-        apparent_temperature: [15, 16, 17, 18, 19], visibility: [9000, 15000, 16000, 18000, 20000],
-        uv_index: [1, 2, 3, 4, 5]
+        time: ['2026-11-29T08:00', '2026-11-29T09:00', '2026-11-29T10:00', '2026-11-29T11:00', '2026-11-29T12:00', '2026-11-29T13:00'],
+        temperature_2m: [17, 18, 19, 20, 21, 22], weather_code: [3, 61, 61, 3, 0, 1],
+        precipitation: [0, 2, 1, 0, 0, 0], precipitation_probability: [70, 10, 80, 90, 40, 20],
+        wind_speed_10m: [8, 9, 10, 11, 12, 9], wind_gusts_10m: [14, 18, 20, 22, 24, 18],
+        apparent_temperature: [15, 16, 17, 18, 19, 20], visibility: [9000, 15000, 16000, 18000, 20000, 21000],
+        uv_index: [1, 2, 3, 4, 5, 5]
       }
     }));
     const result = await fetchCurrentWeather(30, 120, {
@@ -107,7 +107,8 @@ describe('live weather providers', () => {
     expect(result.data.summary.hours?.map((hour) => hour.time)).toEqual([
       Date.parse('2026-11-29T02:00:00Z'),
       Date.parse('2026-11-29T03:00:00Z'),
-      Date.parse('2026-11-29T04:00:00Z')
+      Date.parse('2026-11-29T04:00:00Z'),
+      Date.parse('2026-11-29T05:00:00Z')
     ]);
     expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('forecast_hours')).toBe('6');
   });

@@ -88,6 +88,71 @@ test('settings categories use engineering order, size-based defaults and reveal 
   await expect(page.locator('#safety-settings')).toHaveClass(/settings-focus/);
 });
 
+test('settings controls keep visible semi-transparent borders across themes and narrow widths', async ({ page }) => {
+  await blockExternal(page);
+  await page.addInitScript(() => localStorage.setItem('localtrace.settings.v1', JSON.stringify({
+    language: 'zh', theme: 'dark', weatherEnabled: false
+  })));
+  await page.goto('/?sim=1');
+  await gotoTab(page, 'settings');
+  await page.locator('#view-settings details').evaluateAll((nodes) => {
+    nodes.forEach((node) => { (node as HTMLDetailsElement).open = true; });
+  });
+  await expect(page.locator('#safety-settings')).toHaveAttribute('open', '');
+
+  for (const theme of ['light', 'dark', 'contrast']) {
+    await page.evaluate((mode) => (window as any).__lt.theme.setThemeModeOverride(mode), theme);
+    for (const width of [320, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      const layout = await page.locator('#view-settings').evaluate((view) => {
+        const selector = 'button, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"])';
+        const controls = [...view.querySelectorAll<HTMLElement>(selector)];
+        const strong = getComputedStyle(view).getPropertyValue('--border-strong').trim();
+        const probe = document.createElement('span');
+        probe.style.border = `1px solid ${strong}`;
+        view.append(probe);
+        const expected = getComputedStyle(probe).borderTopColor;
+        probe.remove();
+        return {
+          expected,
+          strong,
+          count: controls.length,
+          failures: controls.flatMap((control) => {
+            const style = getComputedStyle(control);
+            const sides = [
+              style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth,
+              style.borderTopStyle, style.borderRightStyle, style.borderBottomStyle, style.borderLeftStyle,
+              style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor
+            ];
+            const valid = sides.filter((side) => side === '1px').length === 4
+              && sides.filter((side) => side === 'solid').length === 4
+              && sides.filter((side) => side === expected).length === 4;
+            return valid ? [] : [{ control: control.outerHTML.slice(0, 160), sides }];
+          }),
+          switches: [...view.querySelectorAll<HTMLElement>('.switch .slider')].map((slider) => {
+            const style = getComputedStyle(slider);
+            return { width: style.borderTopWidth, style: style.borderTopStyle, color: style.borderTopColor };
+          }),
+          overflow: document.documentElement.scrollWidth - window.innerWidth
+        };
+      });
+      expect(layout.count, `${theme} ${width}px controls`).toBeGreaterThan(40);
+      expect(layout.failures, `${theme} ${width}px borders`).toEqual([]);
+      expect(layout.switches.length, `${theme} ${width}px switches`).toBeGreaterThan(5);
+      await expect.poll(() => page.locator('#view-settings .switch .slider').evaluateAll((sliders, expected) => (
+        sliders.every((slider) => {
+          const style = getComputedStyle(slider);
+          return style.borderTopWidth === '1px' && style.borderTopStyle === 'solid' && style.borderTopColor === expected;
+        })
+      ), layout.expected), `${theme} ${width}px switches`).toBe(true);
+      if (theme === 'contrast') expect(layout.expected).toBe('rgb(0, 0, 0)');
+      else expect(layout.expected).toMatch(/^rgba\(/);
+      expect(layout.overflow, `${theme} ${width}px overflow`).toBeLessThanOrEqual(1);
+    }
+  }
+  await page.evaluate(() => (window as any).__lt.theme.setThemeModeOverride(null));
+});
+
 test('OLED pocket lock works while idle and restores the saved theme', async ({ page }) => {
   await blockExternal(page);
   await page.goto('/');

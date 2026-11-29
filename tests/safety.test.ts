@@ -148,25 +148,41 @@ describe('safety settings', () => {
     expect(safety.validateSafetySettings(settings)).toContain('relayProxyUrl');
   });
 
-  it('normalizes provider presets, custom intervals and every supported battery threshold', () => {
+  it('normalizes provider presets, custom intervals and five-percent battery reporting', () => {
     const settings = safety.normalizeSafetySettings({
       ...enabledSettings(),
       emailProvider: 'qq',
       autoCheckInIntervalMin: 5,
-      lowBatteryThreshold: 95
+      lowBatteryStepPercent: 5
     });
-    expect(settings).toMatchObject({ emailProvider: 'qq', autoCheckInIntervalMin: 5, lowBatteryThreshold: 95 });
+    expect(settings).toMatchObject({ emailProvider: 'qq', autoCheckInIntervalMin: 5, lowBatteryStepPercent: 5 });
     expect(safety.validateSafetySettings(settings)).toEqual([]);
     expect(safety.CHECK_IN_INTERVALS).toContain(5);
-    expect(safety.LOW_BATTERY_THRESHOLDS).toEqual([
-      0, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5
-    ]);
+    expect(safety.LOW_BATTERY_STEP_PERCENT).toBe(5);
     expect(safety.normalizeSafetySettings({ autoCheckInIntervalMin: 17 }).autoCheckInIntervalMin).toBe(17);
     expect(safety.normalizeSafetySettings({ autoCheckInIntervalMin: 4 }).autoCheckInIntervalMin).toBe(0);
     expect(safety.normalizeSafetySettings({ autoCheckInIntervalMin: 1441 }).autoCheckInIntervalMin).toBe(0);
-    expect(safety.normalizeSafetySettings({ lowBatteryThreshold: 97 }).lowBatteryThreshold).toBe(0);
+    expect(safety.normalizeSafetySettings({ lowBatteryStepPercent: 10 }).lowBatteryStepPercent).toBe(0);
     settings.autoCheckInIntervalMin = 17.5;
     expect(safety.validateSafetySettings(settings)).toContain('autoCheckInIntervalMin');
+  });
+
+  it('migrates every legacy enabled battery threshold to recurring five-percent reports', () => {
+    for (let threshold = 5; threshold <= 95; threshold += 5) {
+      values.set(safety.SAFETY_STORAGE_KEY, JSON.stringify({
+        ...enabledSettings(),
+        lowBatteryStepPercent: undefined,
+        lowBatteryThreshold: threshold
+      }));
+
+      const loaded = safety.loadSafetySettings();
+      expect(loaded.lowBatteryStepPercent).toBe(5);
+      const raw = values.get(safety.SAFETY_STORAGE_KEY)!;
+      expect(JSON.parse(raw).lowBatteryStepPercent).toBe(5);
+      expect(JSON.parse(raw)).not.toHaveProperty('lowBatteryThreshold');
+    }
+    expect(safety.normalizeSafetySettings({ lowBatteryThreshold: 0 }).lowBatteryStepPercent).toBe(0);
+    expect(safety.normalizeSafetySettings({ lowBatteryThreshold: 97 }).lowBatteryStepPercent).toBe(0);
   });
 
   it('does not let an unused email relay block independent delivery channels', () => {

@@ -1,4 +1,4 @@
-import { on } from './events';
+import { emit, on } from './events';
 import { sendSafetyCheckIn, type NotifierOptions } from './notifier';
 import {
   loadSafetySettings,
@@ -26,11 +26,61 @@ interface BatteryManagerLike extends EventTarget {
   charging: boolean;
 }
 
-const LAST_GASP_KEY = 'localtrace.safety.last-gasp.v1';
+const BATTERY_CYCLE_KEY = 'localtrace.safety.battery-cycle.v1';
+const LAST_AUTO_AT_KEY = 'localtrace.safety.last-auto-at.v1';
 const MAX_POSITION_AGE_MS = 5 * 60_000;
 const MIN_AUTO_INTERVAL_MS = 5 * 60_000;
 let started = false;
 let stopHost: (() => void) | null = null;
+
+interface BatteryCycle {
+  baseline: number;
+  previous: number;
+  reportedThrough: number;
+  pending: number | null;
+}
+
+function batteryPercent(level: number): number | null {
+  if (!Number.isFinite(level)) return null;
+  return Math.max(0, Math.min(100, Math.ceil(level * 100 - 1e-9)));
+}
+
+function readBatteryCycle(): BatteryCycle | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(BATTERY_CYCLE_KEY) || 'null');
+    if (!value || ![value.baseline, value.previous, value.reportedThrough]
+      .every((entry) => Number.isInteger(entry) && entry >= 0 && entry <= 100)) return null;
+    if (value.pending !== null && !(Number.isInteger(value.pending) && value.pending >= 0 && value.pending <= 100)) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+function writeBatteryCycle(cycle: BatteryCycle): void {
+  try { localStorage.setItem(BATTERY_CYCLE_KEY, JSON.stringify(cycle)); } catch { /* storage unavailable */ }
+}
+
+function clearBatteryCycle(): void {
+  try { localStorage.removeItem(BATTERY_CYCLE_KEY); } catch { /* storage unavailable */ }
+}
+
+function readLastAutoAt(): number {
+  try {
+    const value = Number(localStorage.getItem(LAST_AUTO_AT_KEY));
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLastAutoAt(value: number): void {
+  try { localStorage.setItem(LAST_AUTO_AT_KEY, String(value)); } catch { /* storage unavailable */ }
+}
+
+function clearLastAutoAt(): void {
+  try { localStorage.removeItem(LAST_AUTO_AT_KEY); } catch { /* storage unavailable */ }
+}
 
 function fresh(position: SafetyPosition | null, now: number): position is SafetyPosition {
   if (!position || !Number.isFinite(position.timestamp)) return false;
@@ -48,33 +98,16 @@ function autoCapable(settings: SafetySettings): boolean {
     });
 }
 
-function lastGasp(): number {
-  try {
-    const value = JSON.parse(localStorage.getItem(LAST_GASP_KEY) || 'null');
-    return typeof value?.at === 'number' ? value.at : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function markLastGasp(at: number): void {
-  try { localStorage.setItem(LAST_GASP_KEY, JSON.stringify({ at })); } catch { /* storage unavailable */ }
-}
-
-function clearLastGasp(): void {
-  try { localStorage.removeItem(LAST_GASP_KEY); } catch { /* storage unavailable */ }
-}
-
 export function startSafetyMonitor(host: SafetyMonitorHost): () => void {
   if (started) return () => {};
   started = true;
   let active = true;
   let settings = loadSafetySettings();
   let nextAutoAt = 0;
-  let lastAutoAt = 0;
-  let pendingLowBattery = false;
+  let lastAutoAt = readLastAutoAt();
   let sending = false;
   let battery: BatteryManagerLike | null = null;
+  let batteryCycle = readBatteryCycle();
   let stopBattery: (() => void) | null = null;
   const batteryLevel = () => battery?.level;
 
@@ -82,7 +115,7 @@ export function startSafetyMonitor(host: SafetyMonitorHost): () => void {
     nextAutoAt = settings.autoCheckInIntervalMin > 0 ? Date.now() + settings.autoCheckInIntervalMin * 60_000 : 0;
   };
 
-  const deliver = async (kind: CheckInKind, lowBatteryReport = false): Promise<boolean> => {
+  const deliver = async (kind: CheckInKind, lowBatteryBoundary: number | null = null): Promise<boolean> => {
     const snapshot = host.getSnapshot();
     const now = Date.now();
     if (
@@ -92,9 +125,15 @@ export function startSafetyMonitor(host: SafetyMonitorHost): () => void {
       || now - lastAutoAt < MIN_AUTO_INTERVAL_MS
     ) return false;
     const position = { ...snapshot.position!, batteryLevel: batteryLevel() ?? snapshot.position!.batteryLevel };
-    if (lowBatteryReport) markLastGasp(now);
+    if (lowBatteryBoundary !== null && batteryCycle) {
+      const currentPercent = batteryPercent(battery?.level ?? 0) ?? 0;
+      batteryCycle.reportedThrough = Math.min(lowBatteryBoundary, Math.ceil(currentPercent / 5) * 5);
+      batteryCycle.pending = null;
+      writeBatteryCycle(batteryCycle);
+    }
     sending = true;
     lastAutoAt = now;
+    writeLastAutoAt(now);
     try {
       const results = await sendSafetyCheckIn(settings, position, kind, host.getLanguage(), {
         ...host.notifierOptions,
@@ -114,37 +153,64 @@ export function startSafetyMonitor(host: SafetyMonitorHost): () => void {
   const tick = () => {
     if (!active || sending || document.hidden || !settings.enabled || !host.getSnapshot().recording) return;
     const now = Date.now();
-    const threshold = settings.lowBatteryThreshold;
     const scheduledDue = settings.autoCheckInIntervalMin > 0 && now >= nextAutoAt;
-    const lowDue = pendingLowBattery && !!battery && !battery.charging
-      && threshold > 0 && battery.level <= threshold / 100;
+    const lowDue = batteryCycle?.pending != null && !!battery && !battery.charging
+      && settings.lowBatteryStepPercent > 0;
     if ((!scheduledDue && !lowDue) || now - lastAutoAt < MIN_AUTO_INTERVAL_MS) return;
     if (scheduledDue) nextAutoAt = now + settings.autoCheckInIntervalMin * 60_000;
-    void deliver('checkin', lowDue).then((attempted) => {
-      if (attempted) pendingLowBattery = false;
-    });
+    void deliver('checkin', lowDue ? batteryCycle!.pending : null);
   };
 
   const lowBattery = () => {
     if (!battery) return;
+    const currentPercent = batteryPercent(battery.level);
+    if (currentPercent == null) return;
     if (battery.charging) {
-      pendingLowBattery = false;
-      clearLastGasp();
+      if (!batteryCycle) {
+        batteryCycle = { baseline: currentPercent, previous: currentPercent, reportedThrough: 100, pending: null };
+      } else {
+        batteryCycle.baseline = Math.max(batteryCycle.baseline, currentPercent);
+        batteryCycle.previous = currentPercent;
+        if (battery.level >= 1) {
+          batteryCycle.reportedThrough = 100;
+          batteryCycle.pending = null;
+        }
+      }
+      writeBatteryCycle(batteryCycle);
       return;
     }
-    const threshold = settings.lowBatteryThreshold;
-    if (
-      !settings.enabled || !settings.disclaimerAccepted || !threshold
-      || battery.level > threshold / 100 || lastGasp()
-    ) return;
-    pendingLowBattery = true;
+    if (!batteryCycle) {
+      batteryCycle = { baseline: currentPercent, previous: currentPercent, reportedThrough: 100, pending: null };
+      writeBatteryCycle(batteryCycle);
+      return;
+    }
+    batteryCycle.baseline = Math.max(batteryCycle.baseline, currentPercent);
+    const previousPercent = batteryCycle.previous;
+    batteryCycle.previous = currentPercent;
+    if (currentPercent < previousPercent && settings.lowBatteryStepPercent > 0) {
+      const highestBoundary = Math.min(95, Math.floor(batteryCycle.baseline / 5) * 5);
+      const crossedBoundary = Math.max(0, Math.min(highestBoundary, Math.floor((previousPercent - 1) / 5) * 5));
+      if (currentPercent <= crossedBoundary && crossedBoundary < batteryCycle.reportedThrough) {
+        batteryCycle.pending = crossedBoundary;
+      }
+    }
+    writeBatteryCycle(batteryCycle);
     tick();
   };
 
   const unsubscribeSettings = on('safety:settings-changed', (next: SafetySettings) => {
     settings = next;
-    pendingLowBattery = false;
+    if (batteryCycle && (!next.enabled || next.lowBatteryStepPercent === 0)) {
+      batteryCycle.pending = null;
+      writeBatteryCycle(batteryCycle);
+    }
     resetSchedule();
+    lowBattery();
+  });
+  const unsubscribeBatteryReset = on('safety:battery-cycle-reset', () => {
+    batteryCycle = null;
+    lastAutoAt = 0;
+    clearBatteryCycle();
     lowBattery();
   });
   const timer = window.setInterval(tick, 15_000);
@@ -176,6 +242,7 @@ export function startSafetyMonitor(host: SafetyMonitorHost): () => void {
     window.clearInterval(timer);
     document.removeEventListener('visibilitychange', visibility);
     unsubscribeSettings();
+    unsubscribeBatteryReset();
     stopBattery?.();
     stopBattery = null;
   };
@@ -195,6 +262,8 @@ export function stopSafetyMonitor(): void {
   started = false;
 }
 
-export function resetLastGasp(): void {
-  clearLastGasp();
+export function resetBatteryCheckInState(): void {
+  clearBatteryCycle();
+  clearLastAutoAt();
+  emit('safety:battery-cycle-reset');
 }

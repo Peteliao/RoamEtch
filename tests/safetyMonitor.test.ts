@@ -18,13 +18,14 @@ import {
   type SafetySettings
 } from '../src/core/safety';
 import {
-  resetLastGasp,
+  resetBatteryCheckInState,
   startSafetyMonitor,
   stopSafetyMonitor
 } from '../src/core/safetyMonitor';
 
 const NOW = Date.parse('2026-11-28T08:00:00Z');
-const LAST_GASP_KEY = 'localtrace.safety.last-gasp.v1';
+const BATTERY_CYCLE_KEY = 'localtrace.safety.battery-cycle.v1';
+const LAST_AUTO_AT_KEY = 'localtrace.safety.last-auto-at.v1';
 let recording = true;
 let position: SafetyPosition;
 const originalGetBattery = Object.getOwnPropertyDescriptor(navigator, 'getBattery');
@@ -56,6 +57,22 @@ function installBattery(battery: ReturnType<typeof createBattery>) {
     value: vi.fn(async () => battery)
   });
   return battery;
+}
+
+async function changeBattery(battery: ReturnType<typeof createBattery>, level: number, charging = battery.charging) {
+  battery.level = level;
+  battery.charging = charging;
+  battery.dispatchEvent(new Event('levelchange'));
+  await flush();
+}
+
+async function beginDischarge(battery: ReturnType<typeof createBattery>, level = 1) {
+  await changeBattery(battery, level, true);
+  await changeBattery(battery, level, false);
+}
+
+function batteryCycle() {
+  return JSON.parse(localStorage.getItem(BATTERY_CYCLE_KEY) || 'null');
 }
 
 async function flush() {
@@ -137,7 +154,7 @@ describe('safety monitor', () => {
       relayProxyUrl: '',
       webhooks: [telegram],
       autoCheckInIntervalMin: 15,
-      lowBatteryThreshold: 15
+      lowBatteryStepPercent: 5
     });
     const stop = start();
     await flush();
@@ -181,69 +198,301 @@ describe('safety monitor', () => {
     stop();
   });
 
-  it('sends one low-battery report per charging cycle after the delivery cooldown', async () => {
-    configure({ autoCheckInIntervalMin: 0, lowBatteryThreshold: 15 });
-    const battery = installBattery(createBattery(0.1));
+  it('reports once for every five-percent drop from the charging baseline', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
     const stop = start();
     await flush();
-    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(localStorage.getItem(LAST_GASP_KEY) || 'null')).toEqual({ at: NOW });
+    await beginDischarge(battery);
+    expect(mocks.sendSafetyCheckIn).not.toHaveBeenCalled();
 
-    battery.level = 0.09;
-    battery.dispatchEvent(new Event('levelchange'));
+    await changeBattery(battery, 0.95);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    expect(batteryCycle()).toEqual({ baseline: 100, previous: 95, reportedThrough: 95, pending: null });
+    await changeBattery(battery, 0.95);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await changeBattery(battery, 0.9);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await changeBattery(battery, 0.85);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
+  it('waits for exact five-percent boundaries instead of reporting within a band', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
     await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.99);
+    await changeBattery(battery, 0.96);
+    expect(mocks.sendSafetyCheckIn).not.toHaveBeenCalled();
+    expect(batteryCycle()).toMatchObject({ previous: 96, pending: null });
+
+    await changeBattery(battery, 0.95);
     expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
-
-    battery.charging = true;
-    battery.dispatchEvent(new Event('chargingchange'));
-    expect(localStorage.getItem(LAST_GASP_KEY)).toBeNull();
-
-    battery.charging = false;
-    battery.dispatchEvent(new Event('chargingchange'));
-    await flush();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await changeBattery(battery, 0.94);
+    await changeBattery(battery, 0.91);
     expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
-
-    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    await changeBattery(battery, 0.9);
     expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
     stop();
   });
 
-  it('keeps an attempted low-battery report deduplicated after a restart', async () => {
-    configure({ autoCheckInIntervalMin: 0, lowBatteryThreshold: 15 });
-    const battery = installBattery(createBattery(0.1));
+  it('does not treat floating-point drift within a percentage band as a boundary', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
     const stop = start();
     await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.956);
+    await changeBattery(battery, 0.954);
+    expect(mocks.sendSafetyCheckIn).not.toHaveBeenCalled();
+    expect(batteryCycle()).toMatchObject({ previous: 96, reportedThrough: 100, pending: null });
+
+    await changeBattery(battery, 0.95);
     expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    expect(mocks.sendSafetyCheckIn.mock.calls[0][1].batteryLevel).toBe(0.95);
+    stop();
+  });
+
+  it('reports an exact 55 percent boundary without floating-point drift', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
+    await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.6);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await changeBattery(battery, 0.55);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
+    expect(mocks.sendSafetyCheckIn.mock.calls[1][1].batteryLevel).toBe(0.55);
+    expect(batteryCycle()).toEqual({ baseline: 100, previous: 55, reportedThrough: 55, pending: null });
+    stop();
+  });
+
+  it('reports the final drop from five percent to zero', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
+    await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.05);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    expect(batteryCycle()).toMatchObject({ reportedThrough: 5, pending: null });
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await changeBattery(battery, 0);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
+    expect(batteryCycle()).toEqual({ baseline: 100, previous: 0, reportedThrough: 0, pending: null });
+    stop();
+  });
+
+  it('starts mid-discharge without a retroactive report', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(0.3));
+    const stop = start();
+    await flush();
+    expect(mocks.sendSafetyCheckIn).not.toHaveBeenCalled();
+    await changeBattery(battery, 0.29);
+    expect(mocks.sendSafetyCheckIn).not.toHaveBeenCalled();
+    await changeBattery(battery, 0.25);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('keeps a crossed battery boundary pending through delivery cooldown', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
+    await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.95);
+    await changeBattery(battery, 0.9);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    expect(batteryCycle().pending).toBe(90);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
+    expect(batteryCycle()).toMatchObject({ reportedThrough: 90, pending: null });
+    stop();
+  });
+
+  it('keeps pending battery reports through unrelated settings changes', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
+    await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.95);
+    await changeBattery(battery, 0.9);
+    expect(batteryCycle().pending).toBe(90);
+
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5, senderAlias: 'Updated' });
+    expect(batteryCycle().pending).toBe(90);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
+    expect(batteryCycle()).toMatchObject({ reportedThrough: 90, pending: null });
+    stop();
+  });
+
+  it('clears a pending battery report when reporting is disabled', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
+    await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.95);
+    await changeBattery(battery, 0.9);
+    expect(batteryCycle().pending).toBe(90);
+
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 0 });
+    expect(batteryCycle().pending).toBeNull();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('resets reported boundaries only after reaching a full charge', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
+    await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.95);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+
+    await changeBattery(battery, 0.95, true);
+    expect(batteryCycle()).toMatchObject({ baseline: 100, reportedThrough: 95, pending: null });
+    await changeBattery(battery, 0.95, false);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await changeBattery(battery, 0.9);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
+
+    await changeBattery(battery, 0.99, true);
+    expect(batteryCycle()).toMatchObject({ reportedThrough: 90, pending: null });
+    await changeBattery(battery, 0.99, false);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await changeBattery(battery, 0.94);
+    await changeBattery(battery, 0.9);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
+    await changeBattery(battery, 0.85);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(3);
+
+    await changeBattery(battery, 1, true);
+    expect(batteryCycle()).toMatchObject({ baseline: 100, reportedThrough: 100, pending: null });
+    await changeBattery(battery, 1, false);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await changeBattery(battery, 0.95);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(4);
+    stop();
+  });
+
+  it('keeps a pending report through partial charging until the cooldown expires', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
+    await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.95);
+    await changeBattery(battery, 0.9);
+    expect(batteryCycle().pending).toBe(90);
+
+    await changeBattery(battery, 0.95, true);
+    expect(batteryCycle().pending).toBe(90);
+    await changeBattery(battery, 0.95, false);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
+    expect(batteryCycle()).toMatchObject({ reportedThrough: 90, pending: null });
+    stop();
+  });
+
+  it('coalesces large battery drops without repeating the same reading', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
+    await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.8);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    expect(batteryCycle()).toMatchObject({ previous: 80, reportedThrough: 80, pending: null });
+    await changeBattery(battery, 0.8);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await changeBattery(battery, 0.75);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('persists reported and pending boundaries and the delivery cooldown across restarts', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
+    await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.9);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    expect(Number(localStorage.getItem(LAST_AUTO_AT_KEY))).toBe(NOW);
     stop();
 
     const stopAfterReload = start();
     await flush();
-    battery.level = 0.09;
-    battery.dispatchEvent(new Event('levelchange'));
-    await flush();
+    await changeBattery(battery, 0.85);
     expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(localStorage.getItem(LAST_GASP_KEY) || 'null')).toEqual({ at: NOW });
+    expect(batteryCycle()).toMatchObject({ baseline: 100, reportedThrough: 90, pending: 85 });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
+    expect(batteryCycle()).toMatchObject({ baseline: 100, reportedThrough: 85, pending: null });
     stopAfterReload();
   });
 
-  it('waits for recording instead of consuming the low-battery marker', async () => {
-    configure({ autoCheckInIntervalMin: 0, lowBatteryThreshold: 15 });
-    const battery = installBattery(createBattery(0.1));
+  it('waits for recording instead of consuming a pending battery boundary', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
     recording = false;
     const stop = start();
     await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.95);
     expect(mocks.sendSafetyCheckIn).not.toHaveBeenCalled();
-    expect(localStorage.getItem(LAST_GASP_KEY)).toBeNull();
+    expect(batteryCycle()).toMatchObject({ reportedThrough: 100, pending: 95 });
 
     recording = true;
     battery.dispatchEvent(new Event('levelchange'));
     await flush();
     expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    expect(batteryCycle()).toMatchObject({ reportedThrough: 95, pending: null });
+    stop();
+  });
+
+  it('does not repeat a boundary after an unplugged battery reading rises', async () => {
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+    const battery = installBattery(createBattery(1, true));
+    const stop = start();
+    await flush();
+    await beginDischarge(battery);
+    await changeBattery(battery, 0.95);
+    await changeBattery(battery, 0.99);
+    await changeBattery(battery, 0.94);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await changeBattery(battery, 0.89);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(2);
     stop();
   });
 
   it('removes interval, visibility, settings and battery listeners on cleanup', async () => {
-    configure({ autoCheckInIntervalMin: 15, lowBatteryThreshold: 15 });
+    configure({ autoCheckInIntervalMin: 15, lowBatteryStepPercent: 5 });
     const battery = installBattery(createBattery(0.5));
     const stop = start();
     await flush();
@@ -257,7 +506,7 @@ describe('safety monitor', () => {
   });
 
   it('ignores a battery promise that resolves after the monitor is restarted', async () => {
-    configure({ autoCheckInIntervalMin: 0, lowBatteryThreshold: 15 });
+    configure({ autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
     const oldBattery = createBattery(0.1);
     let resolveOld!: (battery: typeof oldBattery) => void;
     const getBattery = vi.fn()
@@ -278,9 +527,11 @@ describe('safety monitor', () => {
     stopCurrent();
   });
 
-  it('clears the persisted low-battery marker on reset', () => {
-    localStorage.setItem(LAST_GASP_KEY, JSON.stringify({ at: NOW }));
-    resetLastGasp();
-    expect(localStorage.getItem(LAST_GASP_KEY)).toBeNull();
+  it('clears the persisted battery cycle and delivery cooldown on reset', () => {
+    localStorage.setItem(BATTERY_CYCLE_KEY, JSON.stringify({ baseline: 100, previous: 95, reportedThrough: 95, pending: null }));
+    localStorage.setItem(LAST_AUTO_AT_KEY, String(NOW));
+    resetBatteryCheckInState();
+    expect(localStorage.getItem(BATTERY_CYCLE_KEY)).toBeNull();
+    expect(localStorage.getItem(LAST_AUTO_AT_KEY)).toBeNull();
   });
 });

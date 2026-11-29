@@ -35,7 +35,8 @@ const currentWeather = (alerts: any[] = []) => ({
     hours: [
       { h: 10, time: Date.parse('2026-11-29T02:00:00Z'), temp: 17, code: 61, rain: 80, wind: 14, gust: 31, precipitation: 1.2, apparent: 14, visibility: 9000, uv: 5 },
       { h: 11, time: Date.parse('2026-11-29T03:00:00Z'), temp: 16, code: 63, rain: 90, wind: 16, gust: 35, precipitation: 2.4, apparent: 13, visibility: 7000, uv: 4 },
-      { h: 12, time: Date.parse('2026-11-29T04:00:00Z'), temp: 16, code: 2, rain: 40, wind: 11, gust: 24, precipitation: 0, apparent: 14, visibility: 14000, uv: 3 }
+      { h: 12, time: Date.parse('2026-11-29T04:00:00Z'), temp: 16, code: 2, rain: 40, wind: 11, gust: 24, precipitation: 0, apparent: 14, visibility: 14000, uv: 3 },
+      { h: 13, time: Date.parse('2026-11-29T05:00:00Z'), temp: 17, code: 1, rain: 20, wind: 10, gust: 22, precipitation: 0, apparent: 15, visibility: 15000, uv: 3 }
     ]
   },
   alerts
@@ -93,7 +94,7 @@ async function seedWeather(page: Page, alerts: any[] = []) {
   })).toBe(0);
 }
 
-test('compact weather rotates, exposes every safety metric and keeps three nowcast hours', async ({ page }) => {
+test('compact weather rotates, exposes every safety metric and keeps four nowcast hours', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await seedWeather(page);
@@ -124,13 +125,69 @@ test('compact weather rotates, exposes every safety metric and keeps three nowca
   await expect(dialog.locator('.weather-metric-grid')).toContainText('29 km/h');
   await expect(dialog.locator('.weather-metric-grid')).toContainText('10.0 mm/h');
   await expect(dialog.locator('.weather-metric-grid')).toContainText('12.0 km');
-  await expect(dialog.locator('.weather-hour')).toHaveCount(3);
+  await expect(dialog.locator('.weather-hour')).toHaveCount(4);
   await expect(dialog.locator('.weather-hour').first()).toContainText('10:00');
   await expect(dialog.locator('.weather-hour').first()).toContainText('80%');
   await expect(dialog.locator('.weather-hour').first()).toContainText('31 km/h');
+  await expect(dialog.locator('.weather-hour').last()).toContainText('13:00');
   await expect.poll(() => dialog.locator('.weather-hour-list').evaluate((node) =>
-    node.scrollWidth > node.clientWidth)).toBe(true);
+    node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test('topbar weather reveals more metrics as space grows and forecasts reflow on mobile', async ({ page }) => {
+  await seedWeather(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const chip = page.locator('.weather-chip');
+  await expect(chip).toHaveAttribute('data-density', 'full');
+  await expect(chip.locator('.weather-feels')).toBeVisible();
+  await expect(chip.locator('.weather-gust')).toBeVisible();
+  await expect(chip.locator('.weather-rain')).toBeVisible();
+  await chip.click();
+  const dialog = page.getByRole('dialog', { name: 'Weather' });
+  const hours = dialog.locator('.weather-hour');
+  await expect(hours).toHaveCount(4);
+  const desktopTops = await hours.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
+  expect(new Set(desktopTops).size).toBe(1);
+
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expect(chip).toHaveAttribute('data-density', 'expanded');
+  await expect(chip.locator('.weather-feels')).toBeVisible();
+  await expect(chip.locator('.weather-gust')).toBeVisible();
+  await expect.poll(() => chip.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    return rect.width > 240 && rect.right <= window.innerWidth;
+  })).toBe(true);
+
+  await page.setViewportSize({ width: 430, height: 800 });
+  await expect(chip).toHaveAttribute('data-density', 'compact');
+  await expect(chip.locator('.weather-feels')).toBeVisible();
+  await expect(chip.locator('.weather-gust')).toBeHidden();
+  await expect.poll(() => chip.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= window.innerWidth
+      && document.documentElement.scrollWidth <= window.innerWidth;
+  })).toBe(true);
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect(chip).toHaveAttribute('data-density', 'minimal');
+  await expect(chip.locator('.weather-feels')).toBeHidden();
+  await expect(hours).toHaveCount(4);
+  await expect.poll(() => dialog.locator('.weather-hour-list').evaluate((node) =>
+    node.scrollWidth <= node.clientWidth + 1
+      && [...node.querySelectorAll('.weather-hour')].every((hour) => {
+        const rect = hour.getBoundingClientRect();
+        const list = node.getBoundingClientRect();
+        return rect.left >= list.left && rect.right <= list.right + 1;
+      }))).toBe(true);
+  await expect.poll(() => hours.evaluateAll((nodes) => {
+    const tops = nodes.map((node) => node.getBoundingClientRect().top);
+    return Math.abs(tops[0] - tops[1]) < 1 && Math.abs(tops[2] - tops[3]) < 1 && tops[2] > tops[0];
+  })).toBe(true);
+  const mobileLayout = await hours.evaluateAll((nodes) => nodes.map((node) => ({
+    width: node.getBoundingClientRect().width
+  })));
+  expect(mobileLayout.every((item) => item.width > 60)).toBe(true);
 });
 
 test('strongest weather alert stays fixed and the details sheet retains every alert', async ({ page }) => {

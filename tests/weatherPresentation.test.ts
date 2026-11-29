@@ -13,7 +13,7 @@ function current(overrides: Partial<CurrentWeather['summary']> = {}): CurrentWea
       temp: 18, code: 61, condition: null, rain: 80, wind: 16, gust: 32,
       precipitation: 2, precipitationIntensity: 8, apparent: 16, visibility: 16093,
       uv: 8, hour: 9, sample: '2026-11-29 09:00', missing: [],
-      hours: [10, 11, 12].map((hour, index) => ({
+      hours: [10, 11, 12, 13, 14].map((hour, index) => ({
         time: Date.parse(`2026-11-29T${String(hour - 8).padStart(2, '0')}:00:00Z`),
         h: hour, temp: 19 + index, code: index === 2 ? 0 : 61, rain: 70 - index * 10,
         wind: 18 + index, gust: 30 + index, precipitation: index ? 0 : 1,
@@ -31,7 +31,7 @@ beforeAll(async () => {
 });
 
 describe('compact weather presentation', () => {
-  it('covers feels-like, gusts, rain intensity, visibility, UV and three forecast hours', () => {
+  it('covers feels-like, gusts, rain intensity, visibility, UV and four forecast hours', () => {
     const result = buildWeatherPresentation(current());
     const titles = result.frames.map((frame) => frame.title);
     expect(titles).toContain('Feels like 16°');
@@ -42,8 +42,10 @@ describe('compact weather presentation', () => {
     expect(result.frames.find((frame) => frame.icon === '≋')?.detail).toBe('Rain intensity 8.0 mm/h');
     expect(result.frames.find((frame) => frame.icon === '°')?.detail).toBe('Wind chill');
     expect(result.frames.find((frame) => frame.icon === '◉')?.detail).toContain('Very high');
-    expect(result.hours).toHaveLength(3);
+    expect(result.hours).toHaveLength(4);
     expect(result.frames.at(-1)?.title).toContain('10:00');
+    expect(result.frames.at(-1)?.detail).toContain('13:00');
+    expect(result.frames.at(-1)?.detail).not.toContain('14:00');
   });
 
   it('converts temperature, wind, precipitation and visibility for imperial units', () => {

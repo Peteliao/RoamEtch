@@ -66,7 +66,7 @@ export interface SafetySettings {
   smtpFrom: string;
   webhooks: WebhookConfig[];
   autoCheckInIntervalMin: number;
-  lowBatteryThreshold: number;
+  lowBatteryStepPercent: number;
   sosFeedback: boolean;
 }
 
@@ -93,7 +93,7 @@ export interface SafetySendResult {
 
 export const WEBHOOK_PLATFORMS: WebhookPlatform[] = ['wecom', 'feishu', 'dingtalk', 'telegram', 'ntfy', 'bark', 'custom'];
 export const CHECK_IN_INTERVALS: number[] = [0, 5, 15, 30, 60];
-export const LOW_BATTERY_THRESHOLDS: number[] = [0, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5];
+export const LOW_BATTERY_STEP_PERCENT = 5;
 
 export function defaultSafetySettings(): SafetySettings {
   return {
@@ -116,7 +116,7 @@ export function defaultSafetySettings(): SafetySettings {
     smtpFrom: '',
     webhooks: [],
     autoCheckInIntervalMin: 0,
-    lowBatteryThreshold: 0,
+    lowBatteryStepPercent: 0,
     sosFeedback: true
   };
 }
@@ -153,6 +153,14 @@ function normalizeCheckInInterval(value: unknown): number {
   return Number.isInteger(interval) && interval >= 5 && interval <= 1440 ? interval : 0;
 }
 
+function normalizeLowBatteryStep(value: unknown, legacyThreshold: unknown): number {
+  if (value !== undefined) return value === 0 || value === LOW_BATTERY_STEP_PERCENT ? value : 0;
+  const threshold = Number(legacyThreshold);
+  return Number.isInteger(threshold) && threshold >= 5 && threshold <= 95 && threshold % 5 === 0
+    ? LOW_BATTERY_STEP_PERCENT
+    : 0;
+}
+
 function normalizeEmails(value: unknown): string[] {
   const source = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,，;；\n]+/) : [];
   return [...new Set(source.map((item) => text(item, 254).toLowerCase()).filter(Boolean))].slice(0, 10);
@@ -185,7 +193,7 @@ export function telegramConfigError(webhook: WebhookConfig): string | null {
 export function normalizeSafetySettings(value: unknown): SafetySettings {
   const defaults = defaultSafetySettings();
   if (!value || typeof value !== 'object') return defaults;
-  const raw = value as Partial<SafetySettings>;
+  const raw = value as Partial<SafetySettings> & { lowBatteryThreshold?: unknown };
   const disclaimerAccepted = raw.disclaimerAccepted === true;
   const webhooks = Array.isArray(raw.webhooks) ? raw.webhooks.slice(0, 12).map((item) => {
     const entry = (item || {}) as Partial<WebhookConfig>;
@@ -231,7 +239,7 @@ export function normalizeSafetySettings(value: unknown): SafetySettings {
     smtpFrom: text(raw.smtpFrom, 254),
     webhooks,
     autoCheckInIntervalMin: normalizeCheckInInterval(raw.autoCheckInIntervalMin),
-    lowBatteryThreshold: oneOf(raw.lowBatteryThreshold, LOW_BATTERY_THRESHOLDS, 0),
+    lowBatteryStepPercent: normalizeLowBatteryStep(raw.lowBatteryStepPercent, raw.lowBatteryThreshold),
     sosFeedback: raw.sosFeedback !== false
   };
 }
@@ -242,8 +250,8 @@ export function loadSafetySettings(): SafetySettings {
     if (!stored) return defaultSafetySettings();
     const raw = JSON.parse(stored);
     const normalized = normalizeSafetySettings(raw);
-    if (Array.isArray(raw?.webhooks) && raw.webhooks.some((entry) => entry && typeof entry === 'object'
-      && ('relayProxyUrl' in entry || 'relayToken' in entry))) {
+    if ('lowBatteryThreshold' in raw || (Array.isArray(raw?.webhooks) && raw.webhooks.some((entry) => entry && typeof entry === 'object'
+      && ('relayProxyUrl' in entry || 'relayToken' in entry)))) {
       try { localStorage.setItem(SAFETY_STORAGE_KEY, JSON.stringify(normalized)); } catch { /* storage unavailable */ }
     }
     return normalized;

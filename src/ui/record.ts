@@ -1633,6 +1633,19 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
       </div>
     </div>
     <div class="ps-sub">${t('record.lockSub')}</div>`;
+  const psSosStatus = el('div', { class: 'od-sos-status', role: 'status', 'aria-live': 'polite', hidden: true });
+  let psSosStatusTimer: number | null = null;
+  function showPsSosStatus() {
+    if (!psActive) return;
+    psSosStatus.textContent = t('safety.sosTriggered');
+    psSosStatus.hidden = false;
+    if (psSosStatusTimer !== null) window.clearTimeout(psSosStatusTimer);
+    psSosStatusTimer = window.setTimeout(() => {
+      psSosStatus.hidden = true;
+      psSosStatusTimer = null;
+    }, 4200);
+  }
+  on('safety:sos-triggered', showPsSosStatus);
   const psSosAct = el('div', { class: 'ps-act ps-sos-act' });
   const psSosRing = el('button', {
     type: 'button', class: 'ps-ring ps-sos', 'data-oled-action': 'sos',
@@ -1665,7 +1678,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     <div class="ps-hint">${t('record.camSwipe')}</div>`;
   psBottom.querySelector('.ps-actions').append(psCamAct);
   psBottom.querySelector('.ps-actions').prepend(unlockStatus);
-  ps.append(psTop, psWeather, psBrightness, odGrid, psBottom);
+  ps.append(psTop, psSosStatus, psWeather, psBrightness, odGrid, psBottom);
   document.body.append(ps);
 
   function renderPsTop() {
@@ -1926,6 +1939,9 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
       // first tap on the result sheet.
       if (options.guardUnlockClick !== false) armUnlockGuard();
       psActive = false;
+      if (psSosStatusTimer !== null) window.clearTimeout(psSosStatusTimer);
+      psSosStatusTimer = null;
+      psSosStatus.hidden = true;
       // Restore the saved theme first, then fade the overlay to reveal it.
       leaveOledTheme();
       document.documentElement.classList.remove('oled-lock');

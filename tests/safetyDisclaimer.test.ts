@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ modal: vi.fn() }));
+const mocks = vi.hoisted(() => ({ modal: vi.fn(), sendSafetyCheckIn: vi.fn() }));
 
 vi.mock('../src/core/i18n', () => ({
   t: (key: string) => key,
@@ -15,7 +15,7 @@ vi.mock('../src/core/recorder', () => ({
 vi.mock('../src/core/notifier', () => ({
   fallbackHref: vi.fn(),
   safetyCooldownRemaining: vi.fn(() => 0),
-  sendSafetyCheckIn: vi.fn()
+  sendSafetyCheckIn: mocks.sendSafetyCheckIn
 }));
 vi.mock('../src/ui/helpers', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/ui/helpers')>(),
@@ -24,11 +24,13 @@ vi.mock('../src/ui/helpers', async (importOriginal) => ({
 }));
 
 import {
+  createWebhook,
   defaultSafetySettings,
   loadSafetySettings,
   saveSafetySettings
 } from '../src/core/safety';
-import { acceptSafetyDisclaimer } from '../src/ui/safety';
+import { on } from '../src/core/events';
+import { acceptSafetyDisclaimer, sendSafetyNow } from '../src/ui/safety';
 
 beforeEach(() => {
   localStorage.clear();
@@ -91,5 +93,35 @@ describe('safety disclaimer', () => {
     const settings = saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
     await expect(acceptSafetyDisclaimer(settings)).resolves.toBe(settings);
     expect(mocks.modal).not.toHaveBeenCalled();
+  });
+
+  it('uses vibration and a static SOS event without flash or audio while idle', async () => {
+    const vibrate = vi.fn();
+    const audioContext = vi.fn();
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate });
+    Object.defineProperty(window, 'AudioContext', { configurable: true, value: audioContext });
+    saveSafetySettings({
+      ...defaultSafetySettings(),
+      enabled: true,
+      disclaimerAccepted: true,
+      senderAlias: 'Alex',
+      sosFeedback: true,
+      webhooks: [{ ...createWebhook('custom'), url: 'https://example.com/safety' }]
+    });
+    mocks.sendSafetyCheckIn.mockResolvedValue([{ channel: 'custom', ok: true, detail: 'ok' }]);
+    const triggered = vi.fn();
+    const unsubscribe = on('safety:sos-triggered', triggered);
+
+    try {
+      await sendSafetyNow('sos', { lat: 30, lon: 120, timestamp: Date.now(), recordingState: 'idle' });
+      expect(vibrate).toHaveBeenCalledWith([200, 100, 200, 100, 400]);
+      expect(triggered).toHaveBeenCalledTimes(1);
+      expect(audioContext).not.toHaveBeenCalled();
+      expect(document.querySelector('.sos-flash')).toBeNull();
+    } finally {
+      unsubscribe();
+      delete (navigator as Navigator & { vibrate?: unknown }).vibrate;
+      delete (window as Window & { AudioContext?: unknown }).AudioContext;
+    }
   });
 });

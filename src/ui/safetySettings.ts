@@ -3,7 +3,7 @@ import { sendEmailTest, sendWebhookTest } from '../core/notifier';
 import {
   EMAIL_PROVIDER_IDS,
   EMAIL_PROVIDER_PRESETS,
-  LOW_BATTERY_THRESHOLDS,
+  LOW_BATTERY_STEP_PERCENT,
   WEBHOOK_PLATFORMS,
   createWebhook,
   loadSafetySettings,
@@ -155,7 +155,7 @@ export function createSafetySettingsCard() {
   autoInterval.addEventListener('change', () => { customIntervalField.hidden = autoInterval.value !== 'custom'; });
   const lowBattery = select('0', [
     ['0', t('safety.lowBatteryOff')],
-    ...LOW_BATTERY_THRESHOLDS.filter((value) => value > 0).map((value): [string, string] => [String(value), t('safety.lowBatteryPercent', { value })])
+    [String(LOW_BATTERY_STEP_PERCENT), t('safety.lowBatteryEvery', { value: LOW_BATTERY_STEP_PERCENT })]
   ], t('safety.lowBattery'));
   const feedback = el('input', { type: 'checkbox', 'aria-label': t('safety.sosFeedback') });
   const webhookList = el('div', { class: 'safety-webhook-list' });
@@ -200,7 +200,7 @@ export function createSafetySettingsCard() {
       autoCheckInIntervalMin: autoInterval.value === 'custom'
         ? customInterval.value.trim() ? Number(customInterval.value) : Number.NaN
         : Number(autoInterval.value),
-      lowBatteryThreshold: Number(lowBattery.value),
+      lowBatteryStepPercent: Number(lowBattery.value),
       sosFeedback: feedback.checked
     };
   }
@@ -352,7 +352,7 @@ export function createSafetySettingsCard() {
     autoInterval.value = standardInterval ? String(draft.autoCheckInIntervalMin) : 'custom';
     customInterval.value = standardInterval ? '5' : String(draft.autoCheckInIntervalMin);
     customIntervalField.hidden = standardInterval;
-    lowBattery.value = String(draft.lowBatteryThreshold);
+    lowBattery.value = String(draft.lowBatteryStepPercent);
     feedback.checked = draft.sosFeedback;
   }
 
@@ -425,10 +425,7 @@ export function createSafetySettingsCard() {
     for (const [list, telegram] of [[webhookList, false], [telegramList, true]] as const) {
       list.innerHTML = '';
       const channels = draft.webhooks.filter((webhook) => (webhook.platform === 'telegram') === telegram);
-      if (!channels.length) {
-        list.append(el('div', { class: 'small faint' }, t(telegram ? 'safety.telegramHint' : 'safety.webhooksHint')));
-        continue;
-      }
+      if (!channels.length) continue;
       for (const webhook of channels) list.append(renderChannel(webhook));
     }
   }

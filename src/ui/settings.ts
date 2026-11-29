@@ -27,7 +27,7 @@ import { eraseSyncState } from '../core/syncStore';
 import { openInstallGuide, installSettingsInfo } from './install';
 import { refreshWeather, weatherState } from '../core/weatherService';
 import { defaultSafetySettings, saveSafetySettings, SAFETY_STORAGE_KEY } from '../core/safety';
-import { resetLastGasp } from '../core/safetyMonitor';
+import { resetBatteryCheckInState } from '../core/safetyMonitor';
 import { createSafetySettingsCard } from './safetySettings';
 import { el, icon, toast, confirmModal, filePicker, modal } from './helpers';
 
@@ -743,8 +743,8 @@ export function createSettingsView(navigate) {
     try { await eraseSyncState(); } catch (error) { console.warn('sync state clear failed', error); }
     try {
       localStorage.removeItem(SAFETY_STORAGE_KEY);
-      localStorage.removeItem('localtrace.safety.last-gasp.v1');
       saveSafetySettings(defaultSafetySettings());
+      resetBatteryCheckInState();
     } catch { /* safety settings unavailable */ }
     safetyCard.refresh();
     await setActiveTrip(null);
@@ -762,7 +762,7 @@ export function createSettingsView(navigate) {
     meet.stopP2P();
     resetSettings();
     saveSafetySettings(defaultSafetySettings());
-    resetLastGasp();
+    resetBatteryCheckInState();
     toast(t('settings.resetDone'), 'ok', 1600);
     setTimeout(() => location.reload(), 450);
   };

@@ -291,8 +291,10 @@ describe('safety settings card', () => {
   it('configures and persists TG credentials, topic and native location without displaying the token', async () => {
     saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
     mount();
+    expect(document.body.textContent?.match(/safety\.telegramHint/g)).toHaveLength(1);
     button('safety.addTelegram').click();
     const telegram = document.querySelector<HTMLElement>('.safety-telegram')!;
+    expect(document.body.textContent?.match(/safety\.telegramHint/g)).toHaveLength(1);
 
     expect(fieldIn(telegram, 'safety.webhookName')).toHaveProperty('value', 'TG');
     (fieldIn(telegram, 'safety.tgApiBase') as HTMLInputElement).value = 'https://tg-proxy.example.com';
@@ -325,7 +327,7 @@ describe('safety settings card', () => {
     expect(telegram.querySelector('.safety-webhook-status')?.textContent).toBe('safety.telegramTestOk');
   });
 
-  it('offers five-minute and custom automatic intervals plus the full battery threshold set', () => {
+  it('offers five-minute and custom automatic intervals plus recurring battery reports', () => {
     saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
     mount();
     const interval = field('safety.autoCheckIn') as HTMLSelectElement;
@@ -337,14 +339,13 @@ describe('safety settings card', () => {
     custom.value = '17';
     custom.dispatchEvent(new Event('input'));
     const battery = field('safety.lowBattery') as HTMLSelectElement;
-    expect([...battery.options].map((option) => option.value)).toEqual([
-      '0', '95', '90', '85', '80', '75', '70', '65', '60', '55', '50', '45', '40', '35', '30', '25', '20', '15', '10', '5'
-    ]);
-    battery.value = '95';
+    expect([...battery.options].map((option) => option.value)).toEqual(['0', '5']);
+    expect(battery.options[1].textContent).toBe('safety.lowBatteryEvery');
+    battery.value = '5';
     battery.dispatchEvent(new Event('change'));
     button('safety.save').click();
 
-    expect(loadSafetySettings()).toMatchObject({ autoCheckInIntervalMin: 17, lowBatteryThreshold: 95 });
+    expect(loadSafetySettings()).toMatchObject({ autoCheckInIntervalMin: 17, lowBatteryStepPercent: 5 });
     expect(document.querySelector('#safety-settings > summary .settings-chevron')).not.toBeNull();
     const labels = [...document.querySelectorAll('#safety-settings .settings-subhead:not(.safety-channel-subhead)')].map((node) => node.textContent);
     expect(labels).toEqual(['safety.profile', 'safety.automation', 'safety.channels']);

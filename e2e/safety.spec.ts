@@ -30,7 +30,7 @@ const safetySettings = {
     customTemplate: ''
   }],
   autoCheckInIntervalMin: 0,
-  lowBatteryThreshold: 0,
+  lowBatteryStepPercent: 0,
   sosFeedback: false
 };
 
@@ -120,6 +120,23 @@ async function mockSafetyWebhook(page: Page) {
     });
   });
   return requests;
+}
+
+async function mockSosFeedback(page: Page) {
+  await page.addInitScript(() => {
+    const state = { vibrations: [] as unknown[], audioContexts: 0 };
+    Object.defineProperty(window, '__sosFeedback', { configurable: true, value: state });
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      value: (pattern: unknown) => { state.vibrations.push(pattern); return true; }
+    });
+    const UnexpectedAudioContext = function () {
+      state.audioContexts += 1;
+      throw new Error('SOS audio is disabled');
+    };
+    Object.defineProperty(window, 'AudioContext', { configurable: true, value: UnexpectedAudioContext });
+    Object.defineProperty(window, 'webkitAudioContext', { configurable: true, value: UnexpectedAudioContext });
+  });
 }
 
 async function mockSafetyTelegram(page: Page) {
@@ -439,17 +456,67 @@ test('QQ SMTP settings use a separate authorization code and mocked HTTPS relay'
   expect(stored.settings).not.toContain('private-smtp-authorization-code');
 });
 
-test('custom automatic intervals and high battery thresholds persist independently', async ({ page }) => {
+test('custom automatic intervals and recurring battery reports persist independently', async ({ page }) => {
   await seedSafety(page, safetySettings);
   const card = await openSafetyCard(page);
   await card.getByLabel('自动报备', { exact: true }).selectOption('custom');
   await card.getByLabel('自定义间隔（分钟）', { exact: true }).fill('17');
-  await card.getByLabel('低电量报备', { exact: true }).selectOption('95');
+  await card.getByLabel('低电量报备', { exact: true }).selectOption('5');
   await card.getByRole('button', { name: '保存设置', exact: true }).click();
 
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}'), SAFETY_KEY);
   expect(stored.autoCheckInIntervalMin).toBe(17);
-  expect(stored.lowBatteryThreshold).toBe(95);
+  expect(stored.lowBatteryStepPercent).toBe(5);
+});
+
+test('battery events report at exact five-percent boundaries and continue after reload', async ({ page }) => {
+  const requests = await mockSafetyWebhook(page);
+  await page.addInitScript(() => {
+    const stored = JSON.parse(sessionStorage.getItem('localtrace.test.battery') || 'null');
+    const battery = Object.assign(new EventTarget(), stored || { level: 1, charging: true });
+    Object.defineProperty(window, '__testBattery', { configurable: true, value: battery });
+    Object.defineProperty(navigator, 'getBattery', { configurable: true, value: async () => battery });
+  });
+  await seedSafety(page, { ...safetySettings, autoCheckInIntervalMin: 0, lowBatteryStepPercent: 5 });
+  const setBattery = async (level: number, charging: boolean) => {
+    await page.evaluate(({ level, charging }) => {
+      const battery = (window as any).__testBattery;
+      battery.level = level;
+      battery.charging = charging;
+      sessionStorage.setItem('localtrace.test.battery', JSON.stringify({ level, charging }));
+      battery.dispatchEvent(new Event(charging ? 'chargingchange' : 'levelchange'));
+    }, { level, charging });
+  };
+  await expect.poll(() => page.evaluate(() => (window as any).__lt.recorder.rec.live?.pointCount || 0)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('localtrace.safety.battery-cycle.v1') || 'null')?.baseline)).toBe(100);
+
+  await setBattery(1, false);
+  await setBattery(0.99, false);
+  await setBattery(0.96, false);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('localtrace.safety.battery-cycle.v1') || 'null')?.reportedThrough)).toBe(100);
+  expect(requests).toHaveLength(0);
+  await setBattery(0.95, false);
+  await expect.poll(() => requests.length).toBe(1);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('localtrace.safety.battery-cycle.v1') || 'null')?.reportedThrough)).toBe(95);
+  await page.evaluate(() => localStorage.setItem(
+    'localtrace.safety.last-auto-at.v1',
+    String(Date.now() - 4 * 60_000)
+  ));
+
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as any).__lt?.recorder.rec.live?.pointCount || 0)).toBeGreaterThan(0);
+  await setBattery(0.9, false);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('localtrace.safety.battery-cycle.v1') || 'null')?.pending)).toBe(90);
+  expect(requests).toHaveLength(1);
+  await page.evaluate(() => localStorage.setItem(
+    'localtrace.safety.last-auto-at.v1',
+    String(Date.now() - 5 * 60_000)
+  ));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as any).__lt?.recorder.rec.live?.pointCount || 0)).toBeGreaterThan(0);
+  await page.evaluate(() => (window as any).__testBattery.dispatchEvent(new Event('levelchange')));
+  await expect.poll(() => requests.length).toBe(2);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('localtrace.safety.battery-cycle.v1') || 'null')?.reportedThrough)).toBe(90);
 });
 
 test('a blank custom interval keeps the saved schedule and shows validation', async ({ page }) => {
@@ -488,7 +555,8 @@ test('record check-in confirms while a two-second hold sends SOS without changin
 
 test('OLED SOS keeps the pocket lock active and hold unlock restores theme and map', async ({ page }) => {
   const requests = await mockSafetyWebhook(page);
-  await seedSafety(page, safetySettings, { theme: 'matrix' });
+  await mockSosFeedback(page);
+  await seedSafety(page, { ...safetySettings, sosFeedback: true }, { theme: 'matrix' });
   await expect.poll(() => page.evaluate(() => (window as any).__lt.recorder.rec.live?.pointCount || 0)).toBeGreaterThan(0);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'matrix');
   await page.evaluate(() => { (window as any).__safetyMap = (window as any).__lt.shell.getViews().record.getMap(); });
@@ -502,6 +570,13 @@ test('OLED SOS keeps the pocket lock active and hold unlock restores theme and m
   await hold(page, '.ps-sos', 2150);
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0].body.sound).toBe('alarm');
+  await expect(page.locator('#oled-dash .od-sos-status')).toBeVisible();
+  await expect(page.locator('#oled-dash .od-sos-status')).toHaveText('SOS 已触发');
+  expect(await page.evaluate(() => ({
+    vibrations: (window as any).__sosFeedback.vibrations.length,
+    audioContexts: (window as any).__sosFeedback.audioContexts,
+    flashes: document.querySelectorAll('.sos-flash').length
+  }))).toEqual({ vibrations: 1, audioContexts: 0, flashes: 0 });
   await expect(page.locator('#oled-dash.active')).toBeVisible();
   expect(await page.evaluate(() => (window as any).__lt.recorder.rec.status)).toBe('recording');
 
@@ -512,6 +587,27 @@ test('OLED SOS keeps the pocket lock active and hold unlock restores theme and m
     const map = (window as any).__lt.shell.getViews().record.getMap();
     return map === (window as any).__safetyMap && !map.destroyed && !map._renderingPaused;
   })).toBe(true);
+});
+
+test('OLED SOS feedback stays visible while idle without sound or flash', async ({ page }) => {
+  const requests = await mockSafetyWebhook(page);
+  await mockSosFeedback(page);
+  await seedSafety(page, { ...safetySettings, sosFeedback: true }, {}, '/');
+  await gotoTab(page, 'record');
+  expect(await page.evaluate(() => (window as any).__lt.recorder.rec.status)).toBe('idle');
+  await page.locator('.iconbtn[aria-label="OLED 口袋锁"]').click();
+  await expect(page.locator('#oled-dash.active')).toBeVisible();
+
+  await hold(page, '.ps-sos', 2150);
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(page.locator('#oled-dash .od-sos-status')).toBeVisible();
+  await expect(page.locator('#oled-dash .od-sos-status')).toHaveText('SOS 已触发');
+  expect(await page.evaluate(() => ({
+    status: (window as any).__lt.recorder.rec.status,
+    vibrations: (window as any).__sosFeedback.vibrations.length,
+    audioContexts: (window as any).__sosFeedback.audioContexts,
+    flashes: document.querySelectorAll('.sos-flash').length
+  }))).toEqual({ status: 'idle', vibrations: 1, audioContexts: 0, flashes: 0 });
 });
 
 test('provider error responses cannot echo webhook secrets into the fallback dialog', async ({ page }) => {

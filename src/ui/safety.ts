@@ -1,4 +1,5 @@
 import { currentLang, en, t, zh } from '../core/i18n';
+import { emit } from '../core/events';
 import { rec } from '../core/recorder';
 import { buildSafetyMessage } from '../core/navLinks';
 import { fallbackHref, safetyCooldownRemaining, sendSafetyCheckIn } from '../core/notifier';
@@ -128,25 +129,7 @@ function channelNames(settings: SafetySettings): string[] {
 
 function playSosFeedback(): void {
   try { navigator.vibrate?.([200, 100, 200, 100, 400]); } catch { /* vibration unavailable */ }
-  const flash = el('div', { class: 'sos-flash', 'aria-hidden': 'true' });
-  document.body.append(flash);
-  setTimeout(() => flash.remove(), 900);
-  try {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioContextClass) return;
-    const context = new AudioContextClass();
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.frequency.setValueAtTime(880, context.currentTime);
-    oscillator.frequency.setValueAtTime(660, context.currentTime + 0.18);
-    gain.gain.setValueAtTime(0.0001, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.12, context.currentTime + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.45);
-    oscillator.connect(gain).connect(context.destination);
-    oscillator.start();
-    oscillator.stop(context.currentTime + 0.46);
-    oscillator.onended = () => void context.close();
-  } catch { /* audio unavailable */ }
+  emit('safety:sos-triggered');
 }
 
 async function copyRescueText(text: string): Promise<void> {

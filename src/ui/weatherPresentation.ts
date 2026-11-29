@@ -108,7 +108,7 @@ export function buildWeatherPresentation(
   const rain = finite(summary.rain);
   const intensity = finite(summary.precipitationIntensity);
   const precipitation = finite(summary.precipitation);
-  const hours = (summary.hours || []).filter((hour) => finite(hour.time) != null).slice(0, 3);
+  const hours = (summary.hours || []).filter((hour) => finite(hour.time) != null).slice(0, 4);
   const frames: WeatherFrame[] = [{
     icon: weatherIcon(summary.code),
     title: `${condition}${summary.temp != null ? ` · ${temp}` : ''}`,

@@ -4,6 +4,27 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.15.2] - 2026-11-29
+
+### Changed
+
+- Replaced one-shot selectable low-battery thresholds with recurring reports every
+  5% drop from the charging baseline. Large drops coalesce into one report, pending
+  boundaries survive cooldowns and reloads, and only a full charge starts a fresh cycle.
+  Legacy enabled threshold settings migrate to recurring five-percent reports.
+- Added theme-aware semi-transparent borders to Settings inputs, selects, textareas,
+  buttons, segmented controls, and switches without changing controls elsewhere.
+- Made SOS feedback vibration-only with a static OLED pocket-lock status that works
+  while idle, paused, or recording, without local screen flashes or alert tones.
+- Expanded hourly/nowcast details to four responsive forecast groups. The fixed topbar
+  weather now reveals feels-like, wind-gust, and rain information as space permits.
+
+### Fixed
+
+- Removed duplicate Telegram setup/privacy guidance while retaining the section hint.
+- Wait for actual five-percent battery boundaries, avoid floating-point false crossings,
+  include the final 5% → 0% report, and persist automatic-send cooldowns across reloads.
+
 ## [3.15.0] - 2026-11-29
 
 ### Added
