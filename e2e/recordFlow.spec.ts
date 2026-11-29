@@ -292,7 +292,7 @@ test('pocket lock is passive, keeps recording, and restores the same paused map 
   expect(await page.evaluate(() => (window as any).__pocketMap._renderingPaused)).toBe(true);
   expect(await page.locator('.lp-head').evaluate((node) => node.parentElement?.classList.contains('collapsed'))).toBe(collapsedBefore);
   await expect(page.locator('.ps-lock-status')).toContainText('不会改变记录状态');
-  await expect(page.locator('#oled-dash button')).toHaveCount(1);
+  await expect(page.locator('#oled-dash button')).toHaveCount(2);
   await expect(page.locator('#oled-dash .ps-unlock')).toHaveAttribute('type', 'button');
   await expect(page.locator('[data-oled-action]')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.__lt.recorder.rec.live?.pointCount || 0)).toBeGreaterThan(before.points);
@@ -330,6 +330,59 @@ test('pocket lock is passive, keeps recording, and restores the same paused map 
   await hold(page, '.ps-unlock');
   await expect(page.locator('#oled-dash.active')).toHaveCount(0);
   await expect(entry).toBeEnabled();
+});
+
+test('super power saver stays true black and exits after a two-finger ten-second hold', async ({ page }) => {
+  await openRecording(page);
+  const beforePoints = await page.evaluate(() => window.__lt.recorder.rec.live?.pointCount || 0);
+  await page.locator('.power-lock-entry').click();
+  const button = page.locator('.ps-super-save');
+  await expect(button).toBeVisible();
+  await expect(button).toContainText('超级省电模式');
+  await button.click();
+
+  const dash = page.locator('#oled-dash');
+  await expect(dash).toHaveClass(/super-power-save/);
+  const black = await dash.evaluate((node) => ({
+    background: getComputedStyle(node).backgroundColor,
+    zIndex: Number(getComputedStyle(node).zIndex),
+    children: [...node.children].map((child) => getComputedStyle(child).visibility)
+  }));
+  expect(black.background).toBe('rgb(0, 0, 0)');
+  expect(black.zIndex).toBeGreaterThan(500);
+  expect(black.children.every((visibility) => visibility === 'hidden')).toBe(true);
+  expect(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.id)).toBe('oled-dash');
+  await page.evaluate(() => history.back());
+  await page.waitForTimeout(200);
+  await expect(dash).toHaveClass(/super-power-save/);
+
+  await dash.dispatchEvent('pointerdown', { pointerId: 11, pointerType: 'touch', clientX: 120, clientY: 300, buttons: 1 });
+  await page.waitForTimeout(300);
+  await expect(dash).toHaveClass(/super-power-save/);
+  await dash.dispatchEvent('pointerup', { pointerId: 11, pointerType: 'touch', clientX: 120, clientY: 300, buttons: 0 });
+
+  await dash.dispatchEvent('pointerdown', { pointerId: 11, pointerType: 'touch', clientX: 120, clientY: 300, buttons: 1 });
+  await dash.dispatchEvent('pointerdown', { pointerId: 12, pointerType: 'touch', clientX: 300, clientY: 300, buttons: 1 });
+  await page.waitForTimeout(300);
+  await dash.dispatchEvent('pointermove', { pointerId: 12, pointerType: 'touch', clientX: 340, clientY: 300, buttons: 1 });
+  await expect(dash).not.toHaveClass(/super-power-holding/);
+  await dash.dispatchEvent('pointerup', { pointerId: 11, pointerType: 'touch', clientX: 120, clientY: 300, buttons: 0 });
+  await dash.dispatchEvent('pointerup', { pointerId: 12, pointerType: 'touch', clientX: 340, clientY: 300, buttons: 0 });
+
+  await dash.dispatchEvent('pointerdown', { pointerId: 11, pointerType: 'touch', clientX: 120, clientY: 300, buttons: 1 });
+  await dash.dispatchEvent('pointerdown', { pointerId: 12, pointerType: 'touch', clientX: 300, clientY: 300, buttons: 1 });
+  await expect(dash).not.toHaveClass(/super-power-save/, { timeout: 12_000 });
+  await dash.dispatchEvent('pointerup', { pointerId: 11, pointerType: 'touch', clientX: 120, clientY: 300, buttons: 0 });
+  await dash.dispatchEvent('pointerup', { pointerId: 12, pointerType: 'touch', clientX: 300, clientY: 300, buttons: 0 });
+
+  await expect(button).toBeVisible();
+  expect(await page.evaluate(() => window.__lt.recorder.rec.status)).toBe('recording');
+  await expect.poll(() => page.evaluate(() => window.__lt.recorder.rec.live?.pointCount || 0)).toBeGreaterThan(beforePoints);
+  await page.locator('.ps-unlock').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#oled-dash.active')).toHaveCount(0);
+  await expect(dash).toHaveAttribute('aria-hidden', 'true');
+  await expect(page.locator('html')).not.toHaveClass(/oled-lock/);
 });
 
 test('pocket lock brightness stays readable at its minimum and persists', async ({ page }) => {

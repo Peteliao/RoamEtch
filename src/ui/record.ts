@@ -42,6 +42,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   let map = null;
   let destroyed = false;
   let psActive = false;
+  let superPowerSaveActive = false;
   let powerLockBusy = false;
   let powerLockExitPromise = null;
   let powerLockEntry = null;
@@ -1607,7 +1608,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   }
 
   // ---------- power-save lock: dim dashboard + hold-to-unlock ----------
-  const ps = el('div', { id: 'oled-dash', 'aria-hidden': 'true' });
+  const ps = el('div', { id: 'oled-dash', role: 'group', 'aria-hidden': 'true' });
   function enterOledTheme() {
     if (oledThemeActive) return;
     oledThemeActive = true;
@@ -1641,6 +1642,16 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     el('label', { class: 'ps-brightness-label', for: 'oled-brightness' }, t('record.oledBrightness')),
     oledBrightnessInput,
     oledBrightnessValue);
+  const psSuperSave = el('button', {
+    type: 'button', class: 'ps-super-save',
+    'aria-label': t('record.superPowerSave'),
+    'aria-describedby': 'ps-super-save-hint',
+    onclick: enterSuperPowerSave
+  },
+  icon('moon', 17),
+  el('span', { class: 'ps-super-save-copy' },
+    el('strong', {}, t('record.superPowerSave')),
+    el('small', { id: 'ps-super-save-hint' }, t('record.superPowerSaveHint'))));
   function applyOledBrightness(value = get('oledBrightness')) {
     const brightness = clampOledBrightness(value);
     const amount = (brightness - OLED_BRIGHTNESS_MIN) / (100 - OLED_BRIGHTNESS_MIN);
@@ -1742,7 +1753,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     <div class="ps-hint">${t('record.camSwipe')}</div>`;
   psBottom.querySelector('.ps-actions').append(psCamAct);
   psBottom.querySelector('.ps-actions').prepend(unlockStatus);
-  ps.append(psTop, psSosStatus, psWeather, psBrightness, odGrid, psBottom);
+  ps.append(psTop, psSosStatus, psWeather, psBrightness, psSuperSave, odGrid, psBottom);
   document.body.append(ps);
 
   function renderPsTop() {
@@ -1765,7 +1776,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
       oledWeatherRotation = null;
     }
     const current = weatherState.current;
-    if (!psActive || !get('weatherEnabled') || !current || document.hidden || reducedOledWeatherMotion?.matches) return;
+    if (!psActive || superPowerSaveActive || !get('weatherEnabled') || !current || document.hidden || reducedOledWeatherMotion?.matches) return;
     const presentation = buildWeatherPresentation(current, get('units'), get('weatherAlertEnabled'));
     if (presentation.alert || presentation.frames.length < 2) return;
     oledWeatherRotation = window.setInterval(() => {
@@ -1777,7 +1788,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   function renderOledWeather(resetFrame = true) {
     const current = weatherState.current;
     if (resetFrame) oledWeatherFrame = 0;
-    if (!psActive || !get('weatherEnabled') || !current) {
+    if (!psActive || superPowerSaveActive || !get('weatherEnabled') || !current) {
       psWeather.hidden = true;
       syncOledWeatherRotation();
       return;
@@ -1847,6 +1858,87 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     ringEl.addEventListener('pointercancel', reset);
     ringEl.addEventListener('pointerleave', reset);
   }
+  const SUPER_POWER_SAVE_HOLD_MS = 10_000;
+  const SUPER_POWER_SAVE_MOVE_TOLERANCE = 18;
+  const superPowerSavePointers = new Map<number, { x: number; y: number }>();
+  let superPowerSaveTimer: number | null = null;
+  function resetSuperPowerSaveGesture() {
+    if (superPowerSaveTimer !== null) window.clearTimeout(superPowerSaveTimer);
+    superPowerSaveTimer = null;
+    superPowerSavePointers.clear();
+    ps.classList.remove('super-power-holding');
+  }
+  function enterSuperPowerSave() {
+    if (!psActive || superPowerSaveActive || powerLockExitPromise || destroyed) return;
+    resetSuperPowerSaveGesture();
+    superPowerSaveActive = true;
+    ps.classList.add('super-power-save');
+    ps.setAttribute('aria-label', t('record.superPowerSaveActive'));
+    void requestWakeLock();
+    syncOledWeatherRotation();
+  }
+  function leaveSuperPowerSave(guardUnlockClick = true) {
+    if (!superPowerSaveActive) {
+      resetSuperPowerSaveGesture();
+      return;
+    }
+    resetSuperPowerSaveGesture();
+    superPowerSaveActive = false;
+    ps.classList.remove('super-power-save');
+    ps.removeAttribute('aria-label');
+    if (guardUnlockClick) armUnlockGuard();
+    syncOledWeatherRotation();
+    renderOledWeather();
+    renderOled(rec.live);
+  }
+  function beginSuperPowerSaveHold() {
+    if (!superPowerSaveActive || superPowerSavePointers.size !== 2 || superPowerSaveTimer !== null) return;
+    ps.classList.add('super-power-holding');
+    superPowerSaveTimer = window.setTimeout(() => {
+      superPowerSaveTimer = null;
+      if (!superPowerSaveActive || superPowerSavePointers.size !== 2) {
+        resetSuperPowerSaveGesture();
+        return;
+      }
+      leaveSuperPowerSave();
+    }, SUPER_POWER_SAVE_HOLD_MS);
+  }
+  function onSuperPowerSavePointerDown(e) {
+    if (!superPowerSaveActive) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (superPowerSavePointers.size >= 2) {
+      resetSuperPowerSaveGesture();
+      return;
+    }
+    superPowerSavePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { ps.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    beginSuperPowerSaveHold();
+  }
+  function onSuperPowerSavePointerMove(e) {
+    if (!superPowerSaveActive) return;
+    const start = superPowerSavePointers.get(e.pointerId);
+    if (!start) return;
+    e.preventDefault();
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > SUPER_POWER_SAVE_MOVE_TOLERANCE) {
+      resetSuperPowerSaveGesture();
+    }
+  }
+  function onSuperPowerSavePointerEnd(e) {
+    if (!superPowerSaveActive) return;
+    e.preventDefault();
+    e.stopPropagation();
+    resetSuperPowerSaveGesture();
+  }
+  function onSuperPowerSaveVisibility() {
+    if (document.visibilityState === 'hidden') resetSuperPowerSaveGesture();
+  }
+  ps.addEventListener('pointerdown', onSuperPowerSavePointerDown);
+  ps.addEventListener('pointermove', onSuperPowerSavePointerMove);
+  ps.addEventListener('pointerup', onSuperPowerSavePointerEnd);
+  ps.addEventListener('pointercancel', onSuperPowerSavePointerEnd);
+  ps.addEventListener('lostpointercapture', onSuperPowerSavePointerEnd);
+  document.addEventListener('visibilitychange', onSuperPowerSaveVisibility);
   const unlockPowerLock = () => {
     if (!psActive) return;
     void setPowerLock(false).catch((e) => {
@@ -1920,7 +2012,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   psCamTrack.addEventListener('lostpointercapture', resetCamGesture);
 
   function renderOled(L) {
-    if (!L || !psActive) return;
+    if (!L || !psActive || superPowerSaveActive) return;
     const units = get('units');
     const d = fmtDistance(L.distance, units);
     odDist.num.textContent = d.v;
@@ -2003,6 +2095,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
       // first tap on the result sheet.
       if (options.guardUnlockClick !== false) armUnlockGuard();
       psActive = false;
+      leaveSuperPowerSave(false);
       if (psSosStatusTimer !== null) window.clearTimeout(psSosStatusTimer);
       psSosStatusTimer = null;
       psSosStatus.hidden = true;
@@ -2284,6 +2377,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     view,
     getMap: () => map,
     isPowerLockActive: () => psActive,
+    isSuperPowerSaveActive: () => superPowerSaveActive,
     resize: () => { map?.resize(); renderMapLayer(); },
     refresh: () => { renderButtons(); renderBanners(); renderViewBar(); renderRewalk(); },
     focus: (intent) => {
@@ -2311,6 +2405,11 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
       if (oledWeatherRotation != null) window.clearInterval(oledWeatherRotation);
       reducedOledWeatherMotion?.removeEventListener?.('change', syncOledWeatherRotation);
       document.removeEventListener('visibilitychange', syncOledWeatherRotation);
+      document.removeEventListener('visibilitychange', onSuperPowerSaveVisibility);
+      resetSuperPowerSaveGesture();
+      superPowerSaveActive = false;
+      ps.classList.remove('super-power-save');
+      ps.removeAttribute('aria-label');
       offBroadcast();
       if (resultSheet) {
         resultSheet.closed = true;

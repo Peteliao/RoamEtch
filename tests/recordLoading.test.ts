@@ -857,6 +857,15 @@ describe('record view bounded loading', () => {
       ring.dispatchEvent(new MouseEvent('click', { detail: 0, bubbles: true }));
     }
 
+    function powerSavePointer(type: string, pointerId: number, clientX = 100, clientY = 100) {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY });
+      Object.defineProperties(event, {
+        pointerId: { value: pointerId },
+        pointerType: { value: 'touch' }
+      });
+      return event;
+    }
+
     it('enters manually from idle and restores the map, theme and wake lock on unlock', async () => {
       const { view, target } = await enterFromIdle();
 
@@ -881,14 +890,120 @@ describe('record view bounded loading', () => {
       expect(mocks.releaseWakeLock).toHaveBeenCalledTimes(1);
     });
 
+    it('enters super power saver and exits only after two fingers hold for ten seconds', async () => {
+      const { view } = await enterFromIdle();
+      const dash = document.querySelector('#oled-dash') as HTMLElement;
+      const button = document.querySelector('.ps-super-save') as HTMLButtonElement;
+      mocks.requestWakeLock.mockClear();
+
+      button.click();
+
+      expect(view.isSuperPowerSaveActive()).toBe(true);
+      expect(view.isPowerLockActive()).toBe(true);
+      expect(dash.classList.contains('super-power-save')).toBe(true);
+      expect(dash.getAttribute('aria-label')).toBe('record.superPowerSaveActive');
+      expect(mocks.requestWakeLock).toHaveBeenCalledTimes(1);
+      expect(mocks.releaseWakeLock).not.toHaveBeenCalled();
+
+      vi.useFakeTimers();
+      try {
+        dash.dispatchEvent(powerSavePointer('pointerdown', 1));
+        vi.advanceTimersByTime(10_000);
+        expect(view.isSuperPowerSaveActive()).toBe(true);
+        dash.dispatchEvent(powerSavePointer('pointerup', 1));
+
+        dash.dispatchEvent(powerSavePointer('pointerdown', 1));
+        vi.advanceTimersByTime(4_000);
+        dash.dispatchEvent(powerSavePointer('pointerdown', 2));
+        vi.advanceTimersByTime(9_999);
+        expect(view.isSuperPowerSaveActive()).toBe(true);
+        vi.advanceTimersByTime(1);
+
+        expect(view.isSuperPowerSaveActive()).toBe(false);
+        expect(view.isPowerLockActive()).toBe(true);
+        expect(dash.classList.contains('super-power-save')).toBe(false);
+        expect(dash.getAttribute('aria-label')).toBeNull();
+        expect(mocks.releaseWakeLock).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('resets the super power saver timer after movement or an early finger lift', async () => {
+      const { view } = await enterFromIdle();
+      const dash = document.querySelector('#oled-dash') as HTMLElement;
+      (document.querySelector('.ps-super-save') as HTMLButtonElement).click();
+
+      vi.useFakeTimers();
+      try {
+        dash.dispatchEvent(powerSavePointer('pointerdown', 1));
+        dash.dispatchEvent(powerSavePointer('pointerdown', 2));
+        vi.advanceTimersByTime(5_000);
+        dash.dispatchEvent(powerSavePointer('pointermove', 2, 130, 100));
+        vi.advanceTimersByTime(10_000);
+        expect(view.isSuperPowerSaveActive()).toBe(true);
+        expect(dash.classList.contains('super-power-holding')).toBe(false);
+
+        dash.dispatchEvent(powerSavePointer('pointercancel', 1));
+        dash.dispatchEvent(powerSavePointer('pointerup', 2));
+        dash.dispatchEvent(powerSavePointer('pointerdown', 1));
+        dash.dispatchEvent(powerSavePointer('pointerdown', 2));
+        vi.advanceTimersByTime(9_000);
+        dash.dispatchEvent(powerSavePointer('pointerup', 2));
+        vi.advanceTimersByTime(2_000);
+        expect(view.isSuperPowerSaveActive()).toBe(true);
+        dash.dispatchEvent(powerSavePointer('pointerup', 1));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('clears a pending super power saver gesture when pocket lock exits', async () => {
+      const { view } = await enterFromIdle();
+      const dash = document.querySelector('#oled-dash') as HTMLElement;
+      (document.querySelector('.ps-super-save') as HTMLButtonElement).click();
+
+      vi.useFakeTimers();
+      try {
+        dash.dispatchEvent(powerSavePointer('pointerdown', 1));
+        dash.dispatchEvent(powerSavePointer('pointerdown', 2));
+        unlock();
+        expect(view.isPowerLockActive()).toBe(false);
+        expect(view.isSuperPowerSaveActive()).toBe(false);
+        expect(dash.classList.contains('super-power-save')).toBe(false);
+        vi.advanceTimersByTime(10_000);
+        expect(mocks.releaseWakeLock).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('cancels a pending super power saver gesture when the record view is destroyed', async () => {
+      const { view } = await enterFromIdle();
+      const dash = document.querySelector('#oled-dash') as HTMLElement;
+      (document.querySelector('.ps-super-save') as HTMLButtonElement).click();
+
+      vi.useFakeTimers();
+      try {
+        dash.dispatchEvent(powerSavePointer('pointerdown', 1));
+        dash.dispatchEvent(powerSavePointer('pointerdown', 2));
+        view.destroy();
+        expect(view.isSuperPowerSaveActive()).toBe(false);
+        expect(document.querySelector('#oled-dash')).toBeNull();
+        vi.advanceTimersByTime(10_000);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('adds the SOS action only after safety is enabled and keeps keyboard confirmation available', async () => {
       const { view } = await enterFromIdle();
-      expect(document.querySelectorAll('#oled-dash button')).toHaveLength(1);
+      expect(document.querySelectorAll('#oled-dash button')).toHaveLength(2);
       expect(document.querySelectorAll('[data-oled-action]')).toHaveLength(0);
 
       mocks.safetySettings.enabled = true;
       emitRecorder('safety:settings-changed', mocks.safetySettings);
-      expect(document.querySelectorAll('#oled-dash button')).toHaveLength(2);
+      expect(document.querySelectorAll('#oled-dash button')).toHaveLength(3);
       const sos = document.querySelector('[data-oled-action="sos"]') as HTMLButtonElement;
       expect(sos.disabled).toBe(false);
       sos.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));

@@ -936,6 +936,8 @@ html.oled-lock { color-scheme: dark; }
   transition: opacity 0.24s ease, visibility 0s linear 0.24s;
 }
 #oled-dash.active { visibility: visible; opacity: 1; pointer-events: auto; transition: opacity 0.24s ease; }
+#oled-dash.super-power-save { z-index: 13000; transition: none; }
+#oled-dash.super-power-save > * { visibility: hidden !important; }
 #oled-dash .od-top { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--oled-muted); }
 #oled-dash .od-weather {
   flex: none; display: flex; align-items: center; gap: 9px; min-height: 34px;
@@ -984,6 +986,18 @@ html.oled-lock { color-scheme: dark; }
   box-shadow: 0 0 0 1px var(--oled-secondary);
 }
 #oled-dash .ps-brightness input:focus-visible { outline: 2px solid var(--oled-accent); outline-offset: 3px; border-radius: 999px; }
+#oled-dash .ps-super-save {
+  width: min(100%, 340px); min-height: 44px; margin: 6px auto 0; padding: 7px 12px;
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  border: 1px solid var(--oled-track); border-radius: 12px; background: #050505; color: var(--oled-primary);
+  font: inherit; text-align: left; touch-action: none; cursor: pointer;
+}
+#oled-dash .ps-super-save:active { background: #0b0b0b; }
+#oled-dash .ps-super-save:focus-visible { outline: 2px solid var(--oled-accent); outline-offset: 3px; }
+#oled-dash .ps-super-save > svg { flex: none; color: var(--oled-accent); }
+#oled-dash .ps-super-save-copy { display: grid; gap: 1px; min-width: 0; }
+#oled-dash .ps-super-save-copy strong { font-size: 12.5px; line-height: 1.25; }
+#oled-dash .ps-super-save-copy small { color: var(--oled-muted); font-size: 10.5px; line-height: 1.3; }
 #oled-dash .od-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 14px; align-content: center; }
 #oled-dash .od-cell { min-width: 0; }
 #oled-dash .od-cell .v {
@@ -1055,6 +1069,7 @@ html.oled-lock { color-scheme: dark; }
   #oled-dash { padding-top: calc(9px + var(--safe-t)); padding-bottom: calc(9px + var(--safe-b)); }
   #oled-dash .od-weather { margin-top: 6px; padding: 5px 9px; min-height: 30px; }
   #oled-dash .ps-brightness { margin-top: 6px; margin-bottom: 0; }
+  #oled-dash .ps-super-save { min-height: 40px; margin-top: 4px; padding: 5px 10px; }
   #oled-dash .od-grid { gap: 4px 12px; }
   #oled-dash .od-cell .v { font-size: clamp(28px, 8vw, 48px); }
   #oled-dash .od-cell.hero .v { font-size: clamp(46px, 14vw, 76px); }
@@ -1064,6 +1079,8 @@ html.oled-lock { color-scheme: dark; }
 @media (max-height: 560px) {
   #oled-dash .od-weather:not(.alert) small { display: none; }
   #oled-dash .od-weather:not(.alert) { min-height: 26px; padding-top: 3px; padding-bottom: 3px; }
+  #oled-dash .ps-super-save-copy small { display: none; }
+  #oled-dash .ps-super-save { min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
 }
 
 /* ---------- trips list ---------- */

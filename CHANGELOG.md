@@ -4,6 +4,16 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.17.0] - 2026-11-30
+
+### Added
+
+- Added Super power saver inside OLED pocket lock: a deliberate true-black screen
+  that keeps recording, location, and screen wake lock active without entering the
+  system lock screen. Hold with two fingers for 10 seconds to return to the
+  dashboard; single-finger holds, movement, early lifts, cancellation, and
+  backgrounding reset the gesture.
+
 ## [3.16.1] - 2026-11-29
 
 ### Fixed
