@@ -6,6 +6,29 @@ export type WebhookPlatform = 'wecom' | 'feishu' | 'dingtalk' | 'telegram' | 'nt
 export type PreferredNavMap = 'all' | 'amap' | 'google' | 'apple' | 'baidu';
 export type CheckInKind = 'checkin' | 'sos' | 'test';
 export type SmtpSecurity = 'ssl' | 'starttls';
+export type EmailProviderId = 'custom' | 'qq' | 'netease163' | 'netease126' | 'gmail' | 'outlook' | 'yahoo' | 'icloud' | 'sina';
+
+export interface EmailProviderPreset {
+  id: EmailProviderId;
+  host: string;
+  port: number;
+  security: SmtpSecurity;
+}
+
+export const EMAIL_PROVIDER_IDS: EmailProviderId[] = [
+  'custom', 'qq', 'netease163', 'netease126', 'gmail', 'outlook', 'yahoo', 'icloud', 'sina'
+];
+
+export const EMAIL_PROVIDER_PRESETS: Record<Exclude<EmailProviderId, 'custom'>, EmailProviderPreset> = {
+  qq: { id: 'qq', host: 'smtp.qq.com', port: 465, security: 'ssl' },
+  netease163: { id: 'netease163', host: 'smtp.163.com', port: 465, security: 'ssl' },
+  netease126: { id: 'netease126', host: 'smtp.126.com', port: 465, security: 'ssl' },
+  gmail: { id: 'gmail', host: 'smtp.gmail.com', port: 465, security: 'ssl' },
+  outlook: { id: 'outlook', host: 'smtp.office365.com', port: 587, security: 'starttls' },
+  yahoo: { id: 'yahoo', host: 'smtp.mail.yahoo.com', port: 465, security: 'ssl' },
+  icloud: { id: 'icloud', host: 'smtp.mail.me.com', port: 587, security: 'starttls' },
+  sina: { id: 'sina', host: 'smtp.sina.com', port: 465, security: 'ssl' }
+};
 
 export interface WebhookConfig {
   id: string;
@@ -16,8 +39,6 @@ export interface WebhookConfig {
   secret?: string;
   keyword?: string;
   customTemplate?: string;
-  relayProxyUrl?: string;
-  relayToken?: string;
   botToken?: string;
   chatId?: string;
   messageThreadId?: number;
@@ -36,6 +57,7 @@ export interface SafetySettings {
   relayToken: string;
   emailEnabled: boolean;
   emailMode: 'mailto' | 'relay';
+  emailProvider: EmailProviderId;
   smtpHost: string;
   smtpPort: number;
   smtpSecurity: SmtpSecurity;
@@ -43,8 +65,8 @@ export interface SafetySettings {
   smtpPassword: string;
   smtpFrom: string;
   webhooks: WebhookConfig[];
-  autoCheckInIntervalMin: 0 | 15 | 30 | 60;
-  lowBatteryThreshold: 0 | 10 | 15 | 20;
+  autoCheckInIntervalMin: number;
+  lowBatteryThreshold: number;
   sosFeedback: boolean;
 }
 
@@ -70,8 +92,8 @@ export interface SafetySendResult {
 }
 
 export const WEBHOOK_PLATFORMS: WebhookPlatform[] = ['wecom', 'feishu', 'dingtalk', 'telegram', 'ntfy', 'bark', 'custom'];
-export const CHECK_IN_INTERVALS: SafetySettings['autoCheckInIntervalMin'][] = [0, 15, 30, 60];
-export const LOW_BATTERY_THRESHOLDS: SafetySettings['lowBatteryThreshold'][] = [0, 10, 15, 20];
+export const CHECK_IN_INTERVALS: number[] = [0, 5, 15, 30, 60];
+export const LOW_BATTERY_THRESHOLDS: number[] = [0, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5];
 
 export function defaultSafetySettings(): SafetySettings {
   return {
@@ -85,6 +107,7 @@ export function defaultSafetySettings(): SafetySettings {
     relayToken: '',
     emailEnabled: true,
     emailMode: 'mailto',
+    emailProvider: 'custom',
     smtpHost: '',
     smtpPort: 465,
     smtpSecurity: 'ssl',
@@ -108,8 +131,6 @@ export function createWebhook(platform: WebhookPlatform = 'ntfy'): WebhookConfig
     secret: '',
     keyword: '',
     customTemplate: '',
-    relayProxyUrl: '',
-    relayToken: '',
     ...(platform === 'telegram' ? { botToken: '', chatId: '', sendNativeLocation: true } : {})
   };
 }
@@ -125,6 +146,11 @@ function oneOf<T extends string | number>(value: unknown, values: readonly T[], 
 function boundedSmtpPort(value: unknown): number {
   const port = Number(value);
   return Number.isInteger(port) && port >= 1 && port <= 65_535 ? port : 465;
+}
+
+function normalizeCheckInInterval(value: unknown): number {
+  const interval = Number(value);
+  return Number.isInteger(interval) && interval >= 5 && interval <= 1440 ? interval : 0;
 }
 
 function normalizeEmails(value: unknown): string[] {
@@ -174,10 +200,6 @@ export function normalizeSafetySettings(value: unknown): SafetySettings {
       secret: text(entry.secret, 1024),
       keyword: text(entry.keyword, 120),
       customTemplate: typeof entry.customTemplate === 'string' ? entry.customTemplate.slice(0, 32_768) : '',
-      relayProxyUrl: text(entry.relayProxyUrl, 2048)
-        || (entry.relayProxyUrl === undefined ? text(raw.relayProxyUrl, 2048) : ''),
-      relayToken: text(entry.relayToken, 2048)
-        || (entry.relayToken === undefined ? text(raw.relayToken, 2048) : ''),
       botToken: text(entry.botToken, 128),
       chatId: text(entry.chatId, 64),
       messageThreadId: Number.isInteger(messageThreadId) && messageThreadId > 0 && messageThreadId <= 2_147_483_647
@@ -200,6 +222,7 @@ export function normalizeSafetySettings(value: unknown): SafetySettings {
     relayToken: text(raw.relayToken, 2048),
     emailEnabled: raw.emailEnabled !== false,
     emailMode: oneOf(raw.emailMode, ['mailto', 'relay'] as const, 'mailto'),
+    emailProvider: oneOf(raw.emailProvider, EMAIL_PROVIDER_IDS, 'custom'),
     smtpHost: text(raw.smtpHost, 253).toLowerCase(),
     smtpPort: boundedSmtpPort(raw.smtpPort),
     smtpSecurity: oneOf(raw.smtpSecurity, ['ssl', 'starttls'] as const, 'ssl'),
@@ -207,7 +230,7 @@ export function normalizeSafetySettings(value: unknown): SafetySettings {
     smtpPassword: typeof raw.smtpPassword === 'string' ? raw.smtpPassword.slice(0, 1024) : '',
     smtpFrom: text(raw.smtpFrom, 254),
     webhooks,
-    autoCheckInIntervalMin: oneOf(raw.autoCheckInIntervalMin, CHECK_IN_INTERVALS, 0),
+    autoCheckInIntervalMin: normalizeCheckInInterval(raw.autoCheckInIntervalMin),
     lowBatteryThreshold: oneOf(raw.lowBatteryThreshold, LOW_BATTERY_THRESHOLDS, 0),
     sosFeedback: raw.sosFeedback !== false
   };
@@ -215,7 +238,15 @@ export function normalizeSafetySettings(value: unknown): SafetySettings {
 
 export function loadSafetySettings(): SafetySettings {
   try {
-    return normalizeSafetySettings(JSON.parse(localStorage.getItem(SAFETY_STORAGE_KEY) || 'null'));
+    const stored = localStorage.getItem(SAFETY_STORAGE_KEY);
+    if (!stored) return defaultSafetySettings();
+    const raw = JSON.parse(stored);
+    const normalized = normalizeSafetySettings(raw);
+    if (Array.isArray(raw?.webhooks) && raw.webhooks.some((entry) => entry && typeof entry === 'object'
+      && ('relayProxyUrl' in entry || 'relayToken' in entry))) {
+      try { localStorage.setItem(SAFETY_STORAGE_KEY, JSON.stringify(normalized)); } catch { /* storage unavailable */ }
+    }
+    return normalized;
   } catch {
     return defaultSafetySettings();
   }
@@ -241,12 +272,6 @@ export function hasDeliveryChannel(settings: SafetySettings): boolean {
       ? Boolean(webhook.botToken?.trim() && webhook.chatId?.trim())
       : Boolean(webhook.url.trim());
   });
-}
-
-export function needsRelay(settings: SafetySettings): boolean {
-  return (settings.emailEnabled && settings.emailMode === 'relay') || settings.webhooks.some((webhook) =>
-    webhook.enabled && (['wecom', 'feishu', 'dingtalk'].includes(webhook.platform)
-      || Boolean(webhook.relayProxyUrl?.trim())));
 }
 
 function validSmtpHost(host: string): boolean {
@@ -282,10 +307,6 @@ export function validateWebhookChannel(webhook: WebhookConfig): string[] {
   }
   const errors: string[] = [];
   if (!/^https:\/\//i.test(webhook.url)) errors.push('url');
-  const relayRequired = ['wecom', 'feishu', 'dingtalk'].includes(webhook.platform);
-  if ((relayRequired || webhook.relayProxyUrl?.trim()) && !/^https:\/\//i.test(webhook.relayProxyUrl || '')) {
-    errors.push('relayProxyUrl');
-  }
   if (webhook.platform === 'custom' && webhook.customTemplate?.trim()) {
     try { JSON.parse(webhook.customTemplate); } catch { errors.push('template'); }
   }
@@ -294,6 +315,10 @@ export function validateWebhookChannel(webhook: WebhookConfig): string[] {
 
 export function validateSafetySettings(settings: SafetySettings): string[] {
   const errors: string[] = [];
+  if (settings.autoCheckInIntervalMin !== 0
+    && (!Number.isInteger(settings.autoCheckInIntervalMin) || settings.autoCheckInIntervalMin < 5 || settings.autoCheckInIntervalMin > 1440)) {
+    errors.push('autoCheckInIntervalMin');
+  }
   if (!settings.enabled) return errors;
   if (!settings.disclaimerAccepted) errors.push('disclaimer');
   if (!settings.senderAlias.trim()) errors.push('senderAlias');

@@ -58,6 +58,15 @@ describe('translation coverage', () => {
     }
   });
 
+  it('marks the Microsoft SMTP preset as legacy in every language', () => {
+    for (const [lang, resource] of Object.entries(locales)) {
+      const tutorial = resource.safety.emailProviders.outlook.tutorial;
+      expect(tutorial, `${lang}: deprecation date`).toContain('2026');
+      expect(tutorial, `${lang}: unsupported OAuth2`).toContain('OAuth2');
+      expect(tutorial, `${lang}: SMTP Basic authentication`).toContain('Basic');
+    }
+  });
+
   it('preserves interpolation placeholders in every locale', () => {
     const enValues = flatten(en);
     for (const [lang, resource] of Object.entries(locales)) {

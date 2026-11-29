@@ -36,9 +36,6 @@ export function createSettingsView(navigate) {
   const scroll = el('div', { class: 'view-scroll' });
   view.append(scroll);
 
-  function section(label) {
-    return el('div', { class: 'section-label' }, label);
-  }
   function panel(...rows) {
     return el('div', { class: 'card' }, ...rows);
   }
@@ -47,9 +44,14 @@ export function createSettingsView(navigate) {
   }
   function collapsible(title, ...rows) {
     const details = el('details', { class: 'settings-collapse' },
-      el('summary', {}, icon('chevronRight', 14), title),
+      el('summary', {}, el('span', { class: 'settings-chevron' }, icon('chevronRight', 14)), title),
       el('div', { class: 'settings-collapse-body' }, ...rows));
     return { details, open: () => { details.open = true; } };
+  }
+  function category(id, label, defaultOpen, ...rows) {
+    return el('details', { class: 'settings-collapse settings-category', 'data-settings-category': id, ...(defaultOpen ? { open: true } : {}) },
+      el('summary', { class: 'section-label' }, el('span', { class: 'settings-chevron' }, icon('chevronRight', 14)), label),
+      el('div', { class: 'settings-collapse-body' }, ...rows));
   }
   function segRow(label, options, current, onPick, note = '', className = '') {
     const toggle = el('div', { class: `seg-toggle${className ? ` ${className}` : ''}` });
@@ -1017,15 +1019,21 @@ export function createSettingsView(navigate) {
 
   scroll.append(
     el('div', { class: 'page-head' }, el('h2', { class: 'page-title' }, t('settings.title'))),
-    section(t('settings.appearanceGroup')), langCard,
-    section(t('settings.recordGroup')), recCard,
-    section(t('settings.privacyGroup')), privacyCard, safetyCard.card,
-    section(t('settings.weatherGroup')), weatherCard,
-    section(t('settings.mapGroup')), regionCard, mapAdvanced.details,
-    section(t('settings.syncGroup')), syncPanel.card,
-    section(t('settings.dataGroup')), dataCard,
-    section(t('settings.aboutGroup')), aboutCard, installCard, promoCard, debugSlot
+    category('appearance', t('settings.appearanceGroup'), true, langCard),
+    category('recording', t('settings.recordGroup'), false, recCard),
+    category('privacy', t('settings.privacyGroup'), false, privacyCard, safetyCard.card),
+    category('maps', t('settings.mapGroup'), false, regionCard, mapAdvanced.details),
+    category('weather', t('settings.weatherGroup'), false, weatherCard),
+    category('sync', t('settings.syncGroup'), false, syncPanel.card),
+    category('data', t('settings.dataGroup'), false, dataCard),
+    category('about', t('settings.aboutGroup'), true, installCard, promoCard, aboutCard, debugSlot)
   );
+
+  function revealAncestors(target: HTMLElement) {
+    for (let node = target.parentElement; node; node = node.parentElement) {
+      if (node instanceof HTMLDetailsElement) node.open = true;
+    }
+  }
 
   return {
     view,
@@ -1036,6 +1044,11 @@ export function createSettingsView(navigate) {
       const anchor = typeof intent === 'string' ? intent : intent?.anchor;
       if (anchor !== 'relay' && anchor !== 'database' && anchor !== 'weather' && anchor !== 'safety') return;
       requestAnimationFrame(() => {
+        const target = anchor === 'safety' ? safetyCard.card
+          : anchor === 'weather' ? weatherCard
+            : anchor === 'database' ? dataCard
+              : relaySection;
+        revealAncestors(target);
         if (anchor === 'safety') {
           safetyCard.open();
           safetyCard.card.scrollIntoView({ behavior: 'smooth', block: 'start' });

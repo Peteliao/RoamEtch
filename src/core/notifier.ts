@@ -36,27 +36,19 @@ function validPosition(position: SafetyPosition): void {
   }
 }
 
-async function hmacBase64(secret: string, value: string): Promise<string> {
+async function hmacBase64(key: string, value: string): Promise<string> {
   const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  const hmacKey = await crypto.subtle.importKey(
+    'raw', encoder.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
   );
-  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(value));
+  const signature = await crypto.subtle.sign('HMAC', hmacKey, encoder.encode(value));
   let binary = '';
   new Uint8Array(signature).forEach((byte) => { binary += String.fromCharCode(byte); });
   return btoa(binary);
 }
 
-function relayBase(url: string): string {
+function trimBaseUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');
-}
-
-function channelSettings(settings: SafetySettings, webhook: WebhookConfig): SafetySettings {
-  return {
-    ...settings,
-    relayProxyUrl: webhook.relayProxyUrl ?? settings.relayProxyUrl,
-    relayToken: webhook.relayToken ?? settings.relayToken
-  };
 }
 
 async function responseInfo(response: Response): Promise<{ detail: string; messageId?: number }> {
@@ -66,12 +58,12 @@ async function responseInfo(response: Response): Promise<{ detail: string; messa
   try {
     const data = await response.json() as Record<string, any>;
     if (data.ok === false) {
-      return { detail: String(data.error || data.errmsg || data.msg || data.code || 'provider-error').slice(0, 240) };
+      return { detail: 'provider-rejected' };
     }
     const code = data.errcode ?? data.code ?? data.StatusCode ?? data.status;
     if ((typeof code === 'number' && code !== 0 && code !== 200)
       || (typeof code === 'string' && !['0', '200', 'success', 'ok'].includes(code.toLowerCase()))) {
-      return { detail: String(data.errmsg || data.msg || data.Message || data.error || code).slice(0, 240) };
+      return { detail: 'provider-rejected' };
     }
     const messageId = data.result?.message_id;
     return { detail: 'ok', ...(Number.isInteger(messageId) && messageId > 0 ? { messageId } : {}) };
@@ -137,21 +129,6 @@ async function postJson(
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', externalAbort);
   }
-}
-
-async function relayWebhook(
-  settings: SafetySettings,
-  webhook: WebhookConfig,
-  payload: unknown,
-  options: NotifierOptions
-): Promise<SafetySendResult> {
-  const result = await postJson(
-    `${relayBase(settings.relayProxyUrl)}/api/notify/webhook`,
-    { url: webhook.url, body: payload },
-    settings.relayToken ? { Authorization: `Bearer ${settings.relayToken}` } : {},
-    options
-  );
-  return { ...result, channel: webhook.id };
 }
 
 function markdownLinks(message: SafetyMessage): string {
@@ -271,21 +248,7 @@ async function sendTelegram(
   if (configError) return { channel: webhook.id, ok: false, detail: configError, fallback: 'copy' };
   const message = buildSafetyMessage(position, settings, kind, language);
   const requests = buildTelegramRequests(webhook, position, message);
-  if (settings.relayProxyUrl) {
-    const result = await postJson(
-      `${relayBase(settings.relayProxyUrl)}/api/notify/telegram`,
-      { apiBaseUrl: webhook.url || undefined, botToken: webhook.botToken, messages: requests },
-      settings.relayToken ? { Authorization: `Bearer ${settings.relayToken}` } : {},
-      options
-    );
-    const { providerMessageId: _messageId, ...safeResult } = result;
-    if (!result.ok) {
-      const detail = ['timeout', 'network-or-cors', 'send-failed'].includes(result.detail) ? result.detail : 'tg-api-error';
-      return { channel: webhook.id, ok: false, detail, fallback: 'copy' };
-    }
-    return { ...safeResult, channel: webhook.id };
-  }
-  const base = relayBase(webhook.url || 'https://api.telegram.org');
+  const base = trimBaseUrl(webhook.url || 'https://api.telegram.org');
   let locationMessageId: number | undefined;
   for (const request of requests) {
     if (request.method === 'sendMessage' && locationMessageId) {
@@ -315,22 +278,15 @@ async function sendWebhook(
   options: NotifierOptions
 ): Promise<SafetySendResult> {
   const message = buildSafetyMessage(position, settings, kind, language);
-  const deliverySettings = channelSettings(settings, webhook);
-  if (webhook.platform === 'telegram') return sendTelegram(deliverySettings, webhook, position, kind, language, options);
-  const relayPlatforms = ['wecom', 'feishu', 'dingtalk'];
-  if (relayPlatforms.includes(webhook.platform) && !/^https:\/\//i.test(deliverySettings.relayProxyUrl)) {
-    return { channel: webhook.id, ok: false, detail: 'relay-required', fallback: 'copy' };
-  }
+  if (webhook.platform === 'telegram') return sendTelegram(settings, webhook, position, kind, language, options);
   try {
     if (webhook.platform === 'wecom') {
       const payload = { msgtype: 'markdown', markdown: { content: `# ${message.title}\n${message.text}` } };
-      return relayPlatforms.includes(webhook.platform)
-        ? relayWebhook(deliverySettings, webhook, payload, options)
-        : postJson(webhook.url, payload, {}, options);
+      return postJson(webhook.url, payload, {}, options);
     }
     if (webhook.platform === 'feishu') {
       const timestamp = Math.floor((options.now?.() || Date.now()) / 1000);
-      const sign = webhook.secret ? await hmacBase64(webhook.secret, `${timestamp}\n${webhook.secret}`) : '';
+      const sign = webhook.secret ? await hmacBase64(`${timestamp}\n${webhook.secret}`, '') : '';
       const payload = {
         msg_type: 'interactive',
         timestamp,
@@ -353,13 +309,13 @@ async function sendWebhook(
           ]
         }
       };
-      return relayWebhook(deliverySettings, webhook, payload, options);
+      return postJson(webhook.url, payload, {}, options);
     }
     if (webhook.platform === 'dingtalk') {
       const timestamp = options.now?.() || Date.now();
       let url = webhook.url;
       if (webhook.secret) {
-        const sign = encodeURIComponent(await hmacBase64(webhook.secret, `${timestamp}\n${webhook.secret}`));
+        const sign = encodeURIComponent(await hmacBase64(`${timestamp}\n${webhook.secret}`, ''));
         url += `${url.includes('?') ? '&' : '?'}sign=${sign}&timestamp=${timestamp}`;
       }
       const title = webhook.keyword && !message.title.includes(webhook.keyword)
@@ -374,7 +330,7 @@ async function sendWebhook(
           btns: message.links.map((link) => ({ title: link.label, actionURL: link.url }))
         }
       };
-      return relayWebhook(deliverySettings, { ...webhook, url }, payload, options);
+      return postJson(url, payload, {}, options);
     }
     if (webhook.platform === 'ntfy') {
       if (!/^https:\/\//i.test(webhook.url)) {
@@ -397,8 +353,12 @@ async function sendWebhook(
           body: message.text,
           signal: controller.signal,
           credentials: 'omit',
-          referrerPolicy: 'no-referrer'
+          referrerPolicy: 'no-referrer',
+          redirect: 'manual'
         });
+        if (response.status >= 300 && response.status < 400) {
+          return { channel: webhook.id, ok: false, detail: 'redirect-rejected', fallback: 'copy' };
+        }
         const detail = await responseDetail(response);
         return { channel: webhook.id, ok: detail === 'ok', detail, ...(detail === 'ok' ? {} : { fallback: 'copy' as const }) };
       } catch (error) {
@@ -457,7 +417,7 @@ async function sendRelayEmail(
       }
     : undefined;
   const result = await postJson(
-    `${relayBase(settings.relayProxyUrl)}/api/notify/email`,
+    `${trimBaseUrl(settings.relayProxyUrl)}/api/notify/email`,
     { to: settings.emergencyEmails, subject: message.subject, text: message.text, ...(smtp ? { smtp } : {}) },
     settings.relayToken ? { Authorization: `Bearer ${settings.relayToken}` } : {},
     options

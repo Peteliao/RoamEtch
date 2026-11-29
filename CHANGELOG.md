@@ -4,6 +4,41 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.15.0] - 2026-11-29
+
+### Added
+
+- Added built-in SMTP presets and setup tutorials for QQ Mail, NetEase 163/126,
+  Gmail, Outlook/Microsoft 365, Yahoo, iCloud, and Sina, plus a custom-provider option.
+  The Outlook/Microsoft 365 preset is marked legacy-only because Exchange Online
+  retires SMTP Basic authentication at the end of December 2026 and OAuth2 is unsupported.
+- Added five-minute and custom automatic check-in intervals from 5 to 1,440 minutes.
+  Blank or invalid custom values are rejected instead of silently disabling check-ins.
+- Expanded low-battery reporting thresholds from 5% through 95% in 5% steps, plus off.
+
+### Changed
+
+- Send enterprise WeCom, Feishu, DingTalk, ntfy, Bark, custom webhooks, and Telegram
+  directly from the browser without channel relays or callbacks; SMTP email retains
+  its optional HTTPS relay. Legacy per-channel relay credentials are discarded.
+- Grouped Safety & Check-in into profile/navigation, automation, and notification
+  channels, with clear disclosure indicators and configured webhooks collapsed by default.
+- Reordered Settings into engineering-focused groups, collapse larger categories by
+  default, keep smaller groups expanded, and reveal every ancestor for settings deep links.
+- Documented browser CORS and provider-response limitations for direct webhook delivery
+  across all six supported languages. Provider rejections now expose only stable error
+  codes, never response text that could echo endpoint secrets or submitted message content.
+
+### Fixed
+
+- Corrected Feishu and DingTalk HMAC-SHA256 signing to match provider specifications,
+  reject ntfy redirects without replaying location messages, and purge legacy per-channel
+  relay secrets from raw local storage while retaining SMTP relay settings.
+- Keep the RoamEtch迹刻 brand visible before weather on iOS and narrow screens without
+  changing the right-side controls or causing horizontal overflow.
+- Keep complete localized promotional sloglines on one line at narrow mobile widths,
+  including wider Japanese fallback fonts.
+
 ## [3.14.1] - 2026-11-29
 
 ### Added

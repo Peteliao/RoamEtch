@@ -121,7 +121,7 @@ export function createSyncPanel() {
   const securityNote = el('div', { class: 'small faint sync-note' }, t('sync.securityNote'));
 
   const advanced = el('details', { class: 'settings-collapse sync-advanced' },
-    el('summary', {}, icon('chevronRight', 14), t('sync.advanced')),
+    el('summary', {}, el('span', { class: 'settings-chevron' }, icon('chevronRight', 14)), t('sync.advanced')),
     el('div', { class: 'settings-collapse-body' },
       selectRow(t('sync.relayMode'), [['mqtt', t('sync.relayMqtt')], ['ws', t('sync.relayWs')]], 'syncRelayMode'),
       textRow(t('sync.broker'), t('sync.brokerHint'), 'syncMqttUrl', 'wss://broker.example.com:8084/mqtt'),

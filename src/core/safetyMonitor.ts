@@ -28,7 +28,7 @@ interface BatteryManagerLike extends EventTarget {
 
 const LAST_GASP_KEY = 'localtrace.safety.last-gasp.v1';
 const MAX_POSITION_AGE_MS = 5 * 60_000;
-const MIN_AUTO_INTERVAL_MS = 15 * 60_000;
+const MIN_AUTO_INTERVAL_MS = 5 * 60_000;
 let started = false;
 let stopHost: (() => void) | null = null;
 

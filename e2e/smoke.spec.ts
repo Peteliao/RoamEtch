@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
-import { blockExternal, gotoTab, gotoTripSection, openDemo } from './utils';
+import { blockExternal, gotoTab, gotoTripSection, openDemo, openSettingsCategory } from './utils';
 
 async function expectCompactPromoActions(page: import('@playwright/test').Page, count: number) {
   const actions = page.locator('.promo-actions');
@@ -28,6 +28,64 @@ test('RoamEtch record view starts directly without manual creation', async ({ pa
   await expect(page.locator('#view-record .rec-pill.start')).toBeVisible();
   await expect(page.locator('#view-record .rec-pill.ghost')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '手动', exact: true })).toHaveCount(0);
+});
+
+test('iOS-width top bar keeps the brand before weather without overflow', async ({ page }) => {
+  await blockExternal(page);
+  await page.addInitScript(() => localStorage.setItem('localtrace.settings.v1', JSON.stringify({
+    language: 'zh', theme: 'light', weatherEnabled: true
+  })));
+  await page.goto('/?sim=1');
+  await expect(page.locator('.topbar')).toBeVisible();
+
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    const layout = await page.locator('.topbar').evaluate((topbar) => {
+      const brand = topbar.querySelector<HTMLElement>('.brand')!;
+      const weather = topbar.querySelector<HTMLElement>('.weather-chip')!;
+      const brandRect = brand.getBoundingClientRect();
+      const weatherRect = weather.getBoundingClientRect();
+      return {
+        brandText: brand.textContent,
+        brandDisplay: getComputedStyle(brand).display,
+        brandWidth: brandRect.width,
+        beforeWeather: brandRect.left < weatherRect.left,
+        children: [...topbar.children]
+          .filter((node) => !node.classList.contains('fs-btn'))
+          .map((node) => node.className.split(/\s+/)[0]),
+        overflow: document.documentElement.scrollWidth - window.innerWidth
+      };
+    });
+    expect(layout.brandText, `${width}px`).toBe('RoamEtch迹刻');
+    expect(layout.brandDisplay, `${width}px`).not.toBe('none');
+    expect(layout.brandWidth, `${width}px`).toBeGreaterThan(0);
+    expect(layout.beforeWeather, `${width}px`).toBe(true);
+    expect(layout.children.slice(0, 3), `${width}px`).toEqual(['brand', 'weather-chip', 'spacer']);
+    expect(layout.children.slice(3), `${width}px`).toEqual(['team-status', 'rec-chip', 'region-chip']);
+    expect(layout.overflow, `${width}px`).toBeLessThanOrEqual(1);
+  }
+});
+
+test('settings categories use engineering order, size-based defaults and reveal deep links', async ({ page }) => {
+  await blockExternal(page);
+  await page.goto('/?sim=1');
+  await gotoTab(page, 'settings');
+  const categories = page.locator('.settings-category');
+  await expect(categories).toHaveCount(8);
+  expect(await categories.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-settings-category')))).toEqual([
+    'appearance', 'recording', 'privacy', 'maps', 'weather', 'sync', 'data', 'about'
+  ]);
+  expect(await categories.evaluateAll((nodes) => nodes.map((node) => (node as HTMLDetailsElement).open))).toEqual([
+    true, false, false, false, false, false, false, true
+  ]);
+  await expect(categories.locator(':scope > summary .settings-chevron')).toHaveCount(8);
+
+  await openSettingsCategory(page, 'recording');
+  await expect(page.getByRole('button', { name: '高精度（耗电）', exact: true })).toBeVisible();
+  await page.evaluate(() => (window as any).__lt.shell.navigate('settings', { anchor: 'safety' }, { history: false }));
+  await expect(page.locator('[data-settings-category="privacy"]')).toHaveAttribute('open', '');
+  await expect(page.locator('#safety-settings')).toHaveAttribute('open', '');
+  await expect(page.locator('#safety-settings')).toHaveClass(/settings-focus/);
 });
 
 test('OLED pocket lock works while idle and restores the saved theme', async ({ page }) => {
@@ -349,6 +407,7 @@ test('storage cleanup confirms and removes only unreferenced media', async ({ pa
   });
 
   await gotoTab(page, 'settings');
+  await openSettingsCategory(page, 'data');
   await page.getByRole('button', { name: '检查存储完整性', exact: true }).click();
   const details = page.locator('#view-settings .storage-health');
   await expect(details).toBeVisible();
@@ -369,6 +428,7 @@ test('requested pre-restore snapshot failure blocks restore', async ({ page }) =
   await blockExternal(page);
   await openDemo(page);
   await gotoTab(page, 'settings');
+  await openSettingsCategory(page, 'data');
   await page.getByRole('button', { name: '整库备份' }).click();
   const exportModal = page.locator('.modal-backdrop .modal');
   await exportModal.locator('input[type="checkbox"]').uncheck();
@@ -415,6 +475,7 @@ test('encrypted backup export, wipe and restore round-trip', async ({ page }) =>
   expect(await page.evaluate(() => window.__lt.store.listTrips())).toHaveLength(1);
 
   await gotoTab(page, 'settings');
+  await openSettingsCategory(page, 'data');
   await page.getByRole('button', { name: '整库备份' }).click();
 
   const modal = page.locator('.modal-backdrop .modal');

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { wgs84ToGcj02 } from '../src/core/coords';
-import { gotoTab } from './utils';
+import { gotoTab, openSettingsCategory } from './utils';
 
 const SAFETY_KEY = 'localtrace.safety.v1';
 const SETTINGS_KEY = 'localtrace.settings.v1';
@@ -71,6 +71,7 @@ async function seedSafety(page: Page, settings: object, mainSettings: object = {
 
 async function openSafetyCard(page: Page) {
   await gotoTab(page, 'settings');
+  await openSettingsCategory(page, 'privacy');
   const card = page.locator('#safety-settings');
   if (!await card.evaluate((node) => (node as HTMLDetailsElement).open)) {
     await card.locator(':scope > summary').click();
@@ -342,13 +343,12 @@ test('email, webhook and Telegram settings save independently without leaking un
     webhooks: [
       {
         id: 'independent-webhook', name: 'Independent hook', platform: 'custom', enabled: true,
-        url: webhookUrl, secret: '', keyword: '', customTemplate: '', relayProxyUrl: '', relayToken: ''
+        url: webhookUrl, secret: '', keyword: '', customTemplate: ''
       },
       {
         id: 'independent-telegram', name: 'Independent TG', platform: 'telegram', enabled: true,
         url: TG_API_BASE, secret: '', keyword: '', customTemplate: '', botToken: TG_TOKEN,
-        chatId: '-1001234567890', sendNativeLocation: true,
-        relayProxyUrl: 'https://relay.example.test/telegram', relayToken: 'telegram-relay-token'
+        chatId: '-1001234567890', sendNativeLocation: true
       }
     ]
   });
@@ -359,9 +359,13 @@ test('email, webhook and Telegram settings save independently without leaking un
   const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}'), SAFETY_KEY);
 
   await expect(emailSection.getByLabel('紧急联系人邮箱', { exact: true })).toHaveValue('saved@example.com');
+  await expect(webhook).not.toHaveAttribute('open', '');
+  await expect(telegram).not.toHaveAttribute('open', '');
+  await webhook.locator(':scope > summary').click();
+  await telegram.locator(':scope > summary').click();
   await expect(webhook.getByLabel('Webhook URL', { exact: true })).toHaveValue(webhookUrl);
   await expect(telegram.getByLabel('TG Bot Token', { exact: true })).toHaveValue(TG_TOKEN);
-  await expect(telegram.locator('.safety-channel-relay input[type="url"]')).toHaveValue('https://relay.example.test/telegram');
+  await expect(telegram.locator('.safety-channel-relay')).toHaveCount(0);
 
   await emailSection.getByLabel('紧急联系人邮箱', { exact: true }).fill('email-saved@example.com');
   await webhook.getByLabel('Webhook URL', { exact: true }).fill('https://hooks.example.test/unsaved');
@@ -376,7 +380,7 @@ test('email, webhook and Telegram settings save independently without leaking un
   value = await stored();
   expect(value.emergencyEmails).toEqual(['email-saved@example.com']);
   expect(value.webhooks.find((item: any) => item.id === 'independent-webhook').url).toBe('https://hooks.example.test/saved');
-  expect(value.webhooks.find((item: any) => item.id === 'independent-telegram').relayProxyUrl).toBe('https://relay.example.test/telegram');
+  expect(value.webhooks.find((item: any) => item.id === 'independent-telegram').relayProxyUrl).toBeUndefined();
 
   const emailEnabled = emailSection.getByRole('checkbox', { name: '启用邮件通知', exact: true });
   await emailEnabled.locator('..').locator('.slider').click();
@@ -400,8 +404,11 @@ test('QQ SMTP settings use a separate authorization code and mocked HTTPS relay'
   });
   const card = await openSafetyCard(page);
   const emailSection = card.locator('.safety-channel-section');
-  await emailSection.getByRole('button', { name: '填入 QQ 邮箱参数', exact: true }).click();
+  const emailProvider = emailSection.getByLabel('邮箱服务商', { exact: true });
+  await expect(emailProvider.locator('option')).toHaveCount(9);
+  await emailProvider.selectOption('qq');
   await expect(emailSection.getByLabel('SMTP 服务器', { exact: true })).toHaveValue('smtp.qq.com');
+  await expect(emailSection.locator('.safety-email-tutorial-body')).toContainText('SMTP 授权码');
   await expect(emailSection.getByLabel('SMTP 端口', { exact: true })).toHaveValue('465');
   await expect(emailSection.getByLabel('加密方式', { exact: true })).toHaveValue('ssl');
   await expect(emailSection.getByLabel('SMTP 密码 / 授权码', { exact: true })).toHaveAttribute('type', 'password');
@@ -430,6 +437,31 @@ test('QQ SMTP settings use a separate authorization code and mocked HTTPS relay'
   }), { safetyKey: SAFETY_KEY, settingsKey: SETTINGS_KEY });
   expect(stored.safety).toContain('private-smtp-authorization-code');
   expect(stored.settings).not.toContain('private-smtp-authorization-code');
+});
+
+test('custom automatic intervals and high battery thresholds persist independently', async ({ page }) => {
+  await seedSafety(page, safetySettings);
+  const card = await openSafetyCard(page);
+  await card.getByLabel('自动报备', { exact: true }).selectOption('custom');
+  await card.getByLabel('自定义间隔（分钟）', { exact: true }).fill('17');
+  await card.getByLabel('低电量报备', { exact: true }).selectOption('95');
+  await card.getByRole('button', { name: '保存设置', exact: true }).click();
+
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}'), SAFETY_KEY);
+  expect(stored.autoCheckInIntervalMin).toBe(17);
+  expect(stored.lowBatteryThreshold).toBe(95);
+});
+
+test('a blank custom interval keeps the saved schedule and shows validation', async ({ page }) => {
+  await seedSafety(page, { ...safetySettings, autoCheckInIntervalMin: 17 });
+  const card = await openSafetyCard(page);
+  await card.getByLabel('自动报备', { exact: true }).selectOption('custom');
+  await card.getByLabel('自定义间隔（分钟）', { exact: true }).fill('');
+  await card.getByRole('button', { name: '保存设置', exact: true }).click();
+
+  await expect(card.locator('.safety-validation')).toContainText('自定义自动报备间隔须为 5–1440 分钟的整数');
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}'), SAFETY_KEY);
+  expect(stored.autoCheckInIntervalMin).toBe(17);
 });
 
 test('record check-in confirms while a two-second hold sends SOS without changing recording', async ({ page }) => {
@@ -480,6 +512,39 @@ test('OLED SOS keeps the pocket lock active and hold unlock restores theme and m
     const map = (window as any).__lt.shell.getViews().record.getMap();
     return map === (window as any).__safetyMap && !map.destroyed && !map._renderingPaused;
   })).toBe(true);
+});
+
+test('provider error responses cannot echo webhook secrets into the fallback dialog', async ({ page }) => {
+  await seedSafety(page, {
+    ...safetySettings,
+    webhooks: [{
+      id: 'echo-hook',
+      name: 'Safety mock',
+      platform: 'custom',
+      enabled: true,
+      url: HOOK_URL,
+      secret: '',
+      keyword: '',
+      customTemplate: '{"private":"do-not-echo-request-content"}'
+    }]
+  });
+  await page.route('https://hooks.example.test/**', async (route) => {
+    const echoed = `${HOOK_URL} ${route.request().postData() || ''}`;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({ ok: false, error: echoed })
+    });
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).__lt.recorder.rec.live?.pointCount || 0)).toBeGreaterThan(0);
+  await page.locator('.safety-entry').click();
+  await page.getByRole('dialog', { name: '确认发送安全报备？' }).getByRole('button', { name: '发送报备', exact: true }).click();
+
+  const failures = page.locator('.safety-fallback-modal .safety-failure-list');
+  await expect(failures).toHaveText('Safety mock: provider-rejected');
+  await expect(failures).not.toContainText('local-secret');
+  await expect(failures).not.toContainText('do-not-echo-request-content');
 });
 
 test('offline fallback copies the rescue text and exposes only SMS and mailto drafts', async ({ page }) => {

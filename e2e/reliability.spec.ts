@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { blockExternal, openDemo } from './utils';
+import { blockExternal, openDemo, openSettingsCategory } from './utils';
 
 test('historical trip thumbnails are rebuilt from saved segments', async ({ page }) => {
   await blockExternal(page);
@@ -230,7 +230,7 @@ test('storage health reports issues without modifying records', async ({ page })
     });
   });
   await page.evaluate(() => (window as any).__lt.shell.navigate('settings'));
-  await expect(page.locator('#view-settings')).toContainText('持久存储');
+  await openSettingsCategory(page, 'data');
   await page.getByRole('button', { name: '检查存储完整性', exact: true }).click();
   const health = page.locator('.storage-health');
   await expect(health).toBeVisible();
@@ -733,6 +733,7 @@ test('backup history shows safe export metadata and clears only its own records'
   expect(exported).toBe(true);
 
   await page.evaluate(() => (window as any).__lt.shell.navigate('settings'));
+  await openSettingsCategory(page, 'data');
   const history = page.locator('.backup-history');
   await expect(history).toBeVisible();
   await expect(history).toContainText('导出 · 已导出');
@@ -766,6 +767,7 @@ test('guided restore drill uses temporary databases and records a safe result', 
   });
 
   await page.evaluate(() => (window as any).__lt.shell.navigate('settings'));
+  await openSettingsCategory(page, 'data');
   await expect(page.locator('#view-settings')).toContainText('不读写真实行程');
   await page.getByRole('button', { name: '恢复演练', exact: true }).click();
   await expect(page.locator('#restore-drill-status')).toContainText('恢复演练通过', { timeout: 30_000 });

@@ -113,6 +113,18 @@ describe('safety monitor', () => {
     stop();
   });
 
+  it.each([5, 17])('sends automatic check-ins at a %i-minute interval', async (interval) => {
+    configure({ autoCheckInIntervalMin: interval });
+    const stop = start();
+    await flush();
+
+    await vi.advanceTimersByTimeAsync((interval - 1) * 60_000);
+    expect(mocks.sendSafetyCheckIn).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.sendSafetyCheckIn).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it('includes direct TG channels in automatic reporting without requiring a relay', async () => {
     const telegram = {
       ...createWebhook('telegram'),
@@ -169,7 +181,7 @@ describe('safety monitor', () => {
     stop();
   });
 
-  it('sends one low-battery report per charging cycle while preserving the 15-minute minimum', async () => {
+  it('sends one low-battery report per charging cycle after the delivery cooldown', async () => {
     configure({ autoCheckInIntervalMin: 0, lowBatteryThreshold: 15 });
     const battery = installBattery(createBattery(0.1));
     const stop = start();

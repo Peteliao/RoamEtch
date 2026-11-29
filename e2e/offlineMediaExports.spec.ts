@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
-import { gotoTab } from './utils';
+import { gotoTab, openSettingsCategory } from './utils';
 
 test('mobile Chromium preserves media and exports a verified backup offline', async ({ page, context }) => {
   const pageErrors: string[] = [];
@@ -65,6 +65,7 @@ test('mobile Chromium preserves media and exports a verified backup offline', as
   expect(Buffer.from(persisted.thumbnail).toString()).toBe('offline-thumbnail');
 
   await gotoTab(offline, 'settings');
+  await openSettingsCategory(offline, 'data');
   await offline.getByRole('button', { name: '整库备份' }).click();
   const backupModal = offline.locator('.modal-backdrop .modal');
   await backupModal.locator('input[type="checkbox"]').uncheck();

@@ -1,7 +1,8 @@
 import { currentLang, t } from '../core/i18n';
 import { sendEmailTest, sendWebhookTest } from '../core/notifier';
 import {
-  CHECK_IN_INTERVALS,
+  EMAIL_PROVIDER_IDS,
+  EMAIL_PROVIDER_PRESETS,
   LOW_BATTERY_THRESHOLDS,
   WEBHOOK_PLATFORMS,
   createWebhook,
@@ -12,6 +13,7 @@ import {
   validateEmailChannel,
   validateSafetySettings,
   validateWebhookChannel,
+  type EmailProviderId,
   type SafetySettings,
   type WebhookConfig,
   type WebhookPlatform
@@ -54,6 +56,7 @@ function validationText(code: string): string {
   if (code === 'channels') return t('safety.errChannels');
   if (code === 'email' || code.startsWith('email:') || code === 'email-required') return t('safety.errEmail');
   if (code === 'emergencyPhone') return t('safety.errPhone');
+  if (code === 'autoCheckInIntervalMin') return t('safety.errInterval');
   if (code === 'relayProxyUrl' || code.endsWith(':relayProxyUrl')) return t('safety.errRelay');
   if (code === 'smtpHost') return t('safety.errSmtpHost');
   if (code === 'smtpPort') return t('safety.errSmtpPort');
@@ -73,7 +76,9 @@ function validationText(code: string): string {
 export function createSafetySettingsCard() {
   let draft = loadSafetySettings();
   const details = el('details', { class: 'settings-collapse safety-settings', id: 'safety-settings' },
-    el('summary', {}, icon('shield', 14), t('settings.safetyCard'), el('span', { class: 'safety-state' })));
+    el('summary', {},
+      el('span', { class: 'settings-chevron' }, icon('chevronRight', 14)),
+      icon('shield', 14), t('settings.safetyCard'), el('span', { class: 'safety-state' })));
   const body = el('div', { class: 'settings-collapse-body safety-settings-body' });
   details.append(body);
   const state = details.querySelector('.safety-state') as HTMLElement;
@@ -93,21 +98,24 @@ export function createSafetySettingsCard() {
   const emailMode = select('mailto', [
     ['mailto', t('safety.emailMailto')], ['relay', t('safety.emailRelay')]
   ], t('safety.emailMode'));
+  const emailProvider = select('custom', EMAIL_PROVIDER_IDS.map((provider) => [provider, t(`safety.emailProviders.${provider}.name`)]), t('safety.emailProvider'));
+  const emailTutorialBody = el('div', { class: 'safety-email-tutorial-body' });
+  const emailTutorial = el('details', { class: 'safety-email-tutorial' },
+    el('summary', {}, el('span', { class: 'settings-chevron' }, icon('chevronRight', 14)), t('safety.emailTutorial')),
+    emailTutorialBody);
   const relayUrl = el('input', { type: 'url', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://relay.example.com' });
   const relayToken = el('input', { type: 'password', autocomplete: 'new-password', spellcheck: 'false' });
-  const smtpHost = el('input', { type: 'text', maxlength: '253', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'smtp.qq.com' });
+  const smtpHost = el('input', { type: 'text', maxlength: '253', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'smtp.example.com' });
   const smtpPort = el('input', { type: 'number', min: '1', max: '65535', step: '1', inputmode: 'numeric' });
   const smtpSecurity = select('ssl', [
     ['ssl', t('safety.smtpSsl')], ['starttls', t('safety.smtpStarttls')]
   ], t('safety.smtpSecurity'));
-  const smtpUsername = el('input', { type: 'text', maxlength: '254', inputmode: 'email', autocomplete: 'username', spellcheck: 'false', placeholder: 'name@qq.com' });
+  const smtpUsername = el('input', { type: 'text', maxlength: '254', inputmode: 'email', autocomplete: 'username', spellcheck: 'false', placeholder: 'name@example.com' });
   const smtpPassword = el('input', { type: 'password', maxlength: '1024', autocomplete: 'new-password', spellcheck: 'false' });
-  const smtpFrom = el('input', { type: 'email', maxlength: '254', autocomplete: 'email', spellcheck: 'false', placeholder: 'name@qq.com' });
-  const qqPreset = el('button', { class: 'btn sm', type: 'button' }, icon('check', 14), t('safety.smtpQqPreset'));
+  const smtpFrom = el('input', { type: 'email', maxlength: '254', autocomplete: 'email', spellcheck: 'false', placeholder: 'name@example.com' });
   const smtpSection = el('section', { class: 'safety-smtp-section' },
     el('div', { class: 'small faint' }, t('safety.smtpTransportHint')),
     field(t('safety.smtpHost'), t('safety.smtpHostHint'), smtpHost),
-    el('div', { class: 'row wrap' }, qqPreset, el('span', { class: 'small faint' }, t('safety.smtpQqHint'))),
     el('div', { class: 'safety-smtp-row' },
       field(t('safety.smtpPort'), t('safety.smtpPortHint'), smtpPort),
       field(t('safety.smtpSecurity'), t('safety.smtpSecurityHint'), smtpSecurity)),
@@ -116,23 +124,38 @@ export function createSafetySettingsCard() {
     field(t('safety.smtpFrom'), t('safety.smtpFromHint'), smtpFrom));
   const emailRelaySection = el('section', { class: 'safety-email-relay' },
     el('div', { class: 'small faint' }, t('safety.emailRelayHint')),
+    field(t('safety.emailProvider'), t('safety.emailProviderHint'), emailProvider),
+    emailTutorial,
     field(t('safety.relayProxyUrl'), t('safety.relayProxyHint'), relayUrl),
     field(t('safety.relayToken'), t('safety.relayTokenHint'), relayToken),
     smtpSection);
-  qqPreset.onclick = () => {
-    smtpHost.value = 'smtp.qq.com';
-    smtpPort.value = '465';
-    smtpSecurity.value = 'ssl';
+  function renderProviderGuidance(applyPreset: boolean) {
+    const provider = emailProvider.value as EmailProviderId;
+    emailTutorialBody.textContent = t(`safety.emailProviders.${provider}.tutorial`);
+    smtpHost.placeholder = t(`safety.emailProviders.${provider}.host`);
+    smtpUsername.placeholder = t(`safety.emailProviders.${provider}.username`);
+    smtpFrom.placeholder = smtpUsername.placeholder;
+    if (!applyPreset || provider === 'custom') return;
+    const preset = EMAIL_PROVIDER_PRESETS[provider];
+    smtpHost.value = preset.host;
+    smtpPort.value = String(preset.port);
+    smtpSecurity.value = preset.security;
     emailStatus.textContent = '';
-  };
+  }
+  emailProvider.addEventListener('change', () => renderProviderGuidance(true));
   smtpSecurity.onchange = () => { smtpPort.value = smtpSecurity.value === 'ssl' ? '465' : '587'; };
   const autoInterval = select('0', [
-    ['0', t('safety.intervalOff')], ['15', t('safety.interval15')],
-    ['30', t('safety.interval30')], ['60', t('safety.interval60')]
+    ['0', t('safety.intervalOff')], ['5', t('safety.interval5')],
+    ['15', t('safety.interval15')], ['30', t('safety.interval30')],
+    ['60', t('safety.interval60')], ['custom', t('safety.intervalCustom')]
   ], t('safety.autoCheckIn'));
+  const customInterval = el('input', { type: 'number', min: '5', max: '1440', step: '1', inputmode: 'numeric', value: '5' });
+  const customIntervalField = field(t('safety.customInterval'), t('safety.customIntervalHint'), customInterval);
+  customIntervalField.hidden = true;
+  autoInterval.addEventListener('change', () => { customIntervalField.hidden = autoInterval.value !== 'custom'; });
   const lowBattery = select('0', [
-    ['0', t('safety.lowBatteryOff')], ['10', t('safety.lowBattery10')],
-    ['15', t('safety.lowBattery15')], ['20', t('safety.lowBattery20')]
+    ['0', t('safety.lowBatteryOff')],
+    ...LOW_BATTERY_THRESHOLDS.filter((value) => value > 0).map((value): [string, string] => [String(value), t('safety.lowBatteryPercent', { value })])
   ], t('safety.lowBattery'));
   const feedback = el('input', { type: 'checkbox', 'aria-label': t('safety.sosFeedback') });
   const webhookList = el('div', { class: 'safety-webhook-list' });
@@ -165,6 +188,7 @@ export function createSafetySettingsCard() {
       preferredNavMap: navMap.value as SafetySettings['preferredNavMap'],
       emailEnabled: emailEnabled.checked,
       emailMode: emailMode.value as SafetySettings['emailMode'],
+      emailProvider: emailProvider.value as SafetySettings['emailProvider'],
       relayProxyUrl: relayUrl.value.trim(),
       relayToken: relayToken.value.trim(),
       smtpHost: smtpHost.value.trim(),
@@ -173,8 +197,10 @@ export function createSafetySettingsCard() {
       smtpUsername: smtpUsername.value.trim(),
       smtpPassword: smtpPassword.value,
       smtpFrom: smtpFrom.value.trim(),
-      autoCheckInIntervalMin: Number(autoInterval.value) as SafetySettings['autoCheckInIntervalMin'],
-      lowBatteryThreshold: Number(lowBattery.value) as SafetySettings['lowBatteryThreshold'],
+      autoCheckInIntervalMin: autoInterval.value === 'custom'
+        ? customInterval.value.trim() ? Number(customInterval.value) : Number.NaN
+        : Number(autoInterval.value),
+      lowBatteryThreshold: Number(lowBattery.value),
       sosFeedback: feedback.checked
     };
   }
@@ -206,6 +232,7 @@ export function createSafetySettingsCard() {
       emailEnabled: candidate.emailEnabled,
       emergencyEmails: candidate.emergencyEmails,
       emailMode: candidate.emailMode,
+      emailProvider: candidate.emailProvider,
       relayProxyUrl: candidate.relayProxyUrl,
       relayToken: candidate.relayToken,
       smtpHost: candidate.smtpHost,
@@ -220,6 +247,7 @@ export function createSafetySettingsCard() {
       emailEnabled: saved.emailEnabled,
       emergencyEmails: saved.emergencyEmails,
       emailMode: saved.emailMode,
+      emailProvider: saved.emailProvider,
       relayProxyUrl: saved.relayProxyUrl,
       relayToken: saved.relayToken,
       smtpHost: saved.smtpHost,
@@ -309,6 +337,8 @@ export function createSafetySettingsCard() {
     phone.value = draft.emergencyPhone;
     navMap.value = draft.preferredNavMap;
     emailMode.value = draft.emailMode;
+    emailProvider.value = draft.emailProvider;
+    renderProviderGuidance(false);
     relayUrl.value = draft.relayProxyUrl;
     relayToken.value = draft.relayToken;
     smtpHost.value = draft.smtpHost;
@@ -318,28 +348,23 @@ export function createSafetySettingsCard() {
     smtpPassword.value = draft.smtpPassword;
     smtpFrom.value = draft.smtpFrom;
     emailRelaySection.hidden = draft.emailMode !== 'relay';
-    autoInterval.value = String(draft.autoCheckInIntervalMin);
+    const standardInterval = [0, 5, 15, 30, 60].includes(draft.autoCheckInIntervalMin);
+    autoInterval.value = standardInterval ? String(draft.autoCheckInIntervalMin) : 'custom';
+    customInterval.value = standardInterval ? '5' : String(draft.autoCheckInIntervalMin);
+    customIntervalField.hidden = standardInterval;
     lowBattery.value = String(draft.lowBatteryThreshold);
     feedback.checked = draft.sosFeedback;
-  }
-
-  function channelRelayFields(webhook: WebhookConfig, required: boolean) {
-    const url = el('input', { type: 'url', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', value: webhook.relayProxyUrl || '', placeholder: 'https://relay.example.com' });
-    const token = el('input', { type: 'password', autocomplete: 'new-password', spellcheck: 'false', value: webhook.relayToken || '' });
-    url.oninput = () => { webhook.relayProxyUrl = url.value; };
-    token.oninput = () => { webhook.relayToken = token.value; };
-    return el('details', { class: 'safety-channel-relay' },
-      el('summary', {}, t(required ? 'safety.channelRelayRequired' : 'safety.channelRelayOptional')),
-      el('div', { class: 'safety-webhook-fields' },
-        field(t('safety.relayProxyUrl'), t('safety.relayProxyHint'), url),
-        field(t('safety.relayToken'), t('safety.relayTokenHint'), token)));
   }
 
   function renderChannel(webhook: WebhookConfig) {
     const telegram = webhook.platform === 'telegram';
     const platformName = t(`safety.platforms.${webhook.platform}`);
     const item = el('details', { class: `safety-webhook${telegram ? ' safety-telegram' : ''}` },
-      el('summary', {}, icon(telegram ? 'chat' : 'send', 14), el('span', { class: 'grow' }, webhook.name || platformName), el('span', { class: 'small muted' }, platformName)));
+      el('summary', {},
+        el('span', { class: 'settings-chevron' }, icon('chevronRight', 14)),
+        icon(telegram ? 'chat' : 'send', 14),
+        el('span', { class: 'grow' }, webhook.name || platformName),
+        el('span', { class: 'small muted' }, platformName)));
     const content = el('div', { class: 'safety-webhook-fields' });
     const active = el('input', { type: 'checkbox', checked: webhook.enabled, 'aria-label': t(telegram ? 'safety.telegramEnabled' : 'safety.webhookEnabled') });
     const name = el('input', { type: 'text', maxlength: '80', value: webhook.name });
@@ -355,7 +380,6 @@ export function createSafetySettingsCard() {
     const channelSave = el('button', { class: 'btn sm', type: 'button' }, icon('check', 14), t('safety.channelSave'));
     const test = el('button', { class: 'btn sm', type: 'button' }, icon('send', 14), t(telegram ? 'safety.telegramTest' : 'safety.webhookTest'));
     const remove = el('button', { class: 'btn sm ghost', type: 'button' }, icon('trash', 14), t('safety.removeWebhook'));
-    const relayRequired = ['wecom', 'feishu', 'dingtalk'].includes(webhook.platform);
     active.onchange = () => { webhook.enabled = active.checked; status.textContent = ''; };
     name.oninput = () => {
       webhook.name = name.value;
@@ -390,7 +414,6 @@ export function createSafetySettingsCard() {
       ['feishu', 'dingtalk'].includes(webhook.platform) ? field(t('safety.webhookSecret'), t('safety.webhookSecretHint'), secret) : null,
       webhook.platform === 'dingtalk' ? field(t('safety.webhookKeyword'), t('safety.webhookKeywordHint'), keyword) : null,
       webhook.platform === 'custom' ? field(t('safety.customTemplate'), t('safety.customTemplateHint'), template) : null,
-      telegram || relayRequired ? channelRelayFields(webhook, relayRequired) : null,
       el('div', { class: 'row wrap', style: { marginTop: '8px' } }, channelSave, test, remove),
       status
     ].filter((node) => node !== null));
@@ -406,16 +429,12 @@ export function createSafetySettingsCard() {
         list.append(el('div', { class: 'small faint' }, t(telegram ? 'safety.telegramHint' : 'safety.webhooksHint')));
         continue;
       }
-      for (const webhook of channels) {
-        const item = renderChannel(webhook);
-        item.toggleAttribute('open', true);
-        list.append(item);
-      }
+      for (const webhook of channels) list.append(renderChannel(webhook));
     }
   }
 
   function addChannel(platform: WebhookPlatform) {
-    const webhook = { ...createWebhook(platform), relayProxyUrl: '', relayToken: '' };
+    const webhook = createWebhook(platform);
     draft.webhooks.push(webhook);
     renderChannels();
     const list = platform === 'telegram' ? telegramList : webhookList;
@@ -428,7 +447,14 @@ export function createSafetySettingsCard() {
     enabled.disabled = true;
     try {
       if (!enabled.checked) {
-        draft = saveSafetySettings({ ...normalizeDraft(), enabled: false });
+        const candidate = { ...normalizeDraft(), enabled: false };
+        const codes = validateSafetySettings(candidate);
+        showErrors(codes);
+        if (codes.length) {
+          syncState();
+          return;
+        }
+        draft = saveSafetySettings(candidate);
         fillForm();
         renderChannels();
         syncState();
@@ -468,8 +494,8 @@ export function createSafetySettingsCard() {
     await sendSafetyNow('test');
   };
   emailMode.addEventListener('change', () => { emailRelaySection.hidden = emailMode.value !== 'relay'; });
-  for (const input of [senderAlias, emails, emailEnabled, phone, navMap, emailMode, relayUrl, relayToken,
-    smtpHost, smtpPort, smtpSecurity, smtpUsername, smtpPassword, smtpFrom, autoInterval, lowBattery, feedback]) {
+  for (const input of [senderAlias, emails, emailEnabled, phone, navMap, emailMode, emailProvider, relayUrl, relayToken,
+    smtpHost, smtpPort, smtpSecurity, smtpUsername, smtpPassword, smtpFrom, autoInterval, customInterval, lowBattery, feedback]) {
     input.addEventListener('input', () => { errors.hidden = true; emailStatus.textContent = ''; });
   }
 
@@ -478,9 +504,18 @@ export function createSafetySettingsCard() {
       switchRow(t('safety.enable'), t('safety.settingsDesc'), enabled),
       el('div', { class: 'backup-warning', style: { marginTop: '8px' } }, icon('shield', 14), t('safety.localOnly'))),
     errors,
+    el('div', { class: 'settings-subhead' }, icon('shield', 15), t('safety.profile')),
     field(t('safety.senderAlias'), t('safety.senderAliasHint'), senderAlias),
-    el('div', { class: 'settings-subhead' }, icon('send', 15), t('safety.emailNotifications')),
+    field(t('safety.emergencyPhone'), t('safety.emergencyPhoneHint'), phone),
+    field(t('safety.preferredNavMap'), t('safety.coordinateHint'), navMap),
+    el('div', { class: 'settings-subhead' }, icon('refresh', 15), t('safety.automation')),
+    field(t('safety.autoCheckIn'), t('safety.autoCheckInHint'), autoInterval),
+    customIntervalField,
+    field(t('safety.lowBattery'), t('safety.lowBatteryHint'), lowBattery),
+    switchRow(t('safety.sosFeedback'), t('safety.sosFeedbackHint'), feedback),
+    el('div', { class: 'settings-subhead' }, icon('send', 15), t('safety.channels')),
     el('div', { class: 'small faint safety-channel-hint' }, t('safety.independentChannels')),
+    el('div', { class: 'settings-subhead safety-channel-subhead' }, t('safety.emailNotifications')),
     el('section', { class: 'safety-channel-section' },
       switchRow(t('safety.emailEnabled'), t('safety.emailEnabledHint'), emailEnabled),
       field(t('safety.emergencyEmails'), t('safety.emergencyEmailsHint'), emails),
@@ -488,20 +523,15 @@ export function createSafetySettingsCard() {
       emailRelaySection,
       el('div', { class: 'row wrap', style: { marginTop: '8px' } }, emailSave, emailTest),
       emailStatus),
-    field(t('safety.emergencyPhone'), t('safety.emergencyPhoneHint'), phone),
-    field(t('safety.preferredNavMap'), t('safety.coordinateHint'), navMap),
-    el('div', { class: 'settings-subhead' }, icon('send', 15), t('safety.webhooks')),
-    el('div', { class: 'small faint safety-channel-hint' }, t('safety.independentChannels')),
+    el('div', { class: 'settings-subhead safety-channel-subhead' }, icon('send', 15), t('safety.webhooks')),
+    el('div', { class: 'small faint safety-channel-hint' }, t('safety.webhooksHint')),
     webhookList,
     el('div', { class: 'row wrap', style: { marginTop: '8px' } }, newPlatform, addWebhook),
-    el('div', { class: 'settings-subhead' }, icon('chat', 15), t('safety.telegram')),
+    el('div', { class: 'settings-subhead safety-channel-subhead' }, icon('chat', 15), t('safety.telegram')),
     el('div', { class: 'small faint safety-channel-hint' }, t('safety.telegramHint')),
     telegramList,
     el('div', { class: 'row wrap', style: { marginTop: '8px' } }, addTelegram),
     el('div', { class: 'sep' }),
-    field(t('safety.autoCheckIn'), t('safety.autoCheckInHint'), autoInterval),
-    field(t('safety.lowBattery'), t('safety.lowBatteryHint'), lowBattery),
-    switchRow(t('safety.sosFeedback'), t('safety.sosFeedbackHint'), feedback),
     el('details', { class: 'safety-limitations' }, el('summary', {}, t('safety.limitationsTitle')), el('div', { class: 'small muted' }, t('safety.limitations'))),
     el('div', { class: 'small faint safety-backup-note' }, t('safety.backupExcluded')),
     el('div', { class: 'row wrap', style: { marginTop: '10px' } }, save, testSend)

@@ -13,6 +13,15 @@ export async function gotoTab(page: Page, tab: string) {
   await expect(view).toBeVisible();
 }
 
+export async function openSettingsCategory(page: Page, id: string) {
+  const category = page.locator(`[data-settings-category="${id}"]`);
+  await expect(category.locator(':scope > summary')).toBeVisible();
+  if (!await category.evaluate((node) => (node as HTMLDetailsElement).open)) {
+    await category.locator(':scope > summary').click();
+  }
+  await expect(category).toHaveAttribute('open', '');
+}
+
 export async function revealSettingsBlock(page: Page, block: ReturnType<Page['locator']>) {
   await block.locator('xpath=ancestor::details[contains(@class,"settings-collapse")]').evaluateAll((nodes) => {
     nodes.forEach((node) => { (node as HTMLDetailsElement).open = true; });

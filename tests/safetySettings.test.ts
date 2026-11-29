@@ -26,6 +26,7 @@ vi.mock('../src/ui/helpers', async (importOriginal) => ({
 }));
 
 import {
+  createWebhook,
   defaultSafetySettings,
   loadSafetySettings,
   saveSafetySettings
@@ -144,7 +145,7 @@ describe('safety settings card', () => {
     expect(loadSafetySettings().enabled).toBe(false);
   });
 
-  it('shows relay guidance for a channel-specific relay validation error', () => {
+  it('accepts a direct Feishu webhook without channel relay settings', () => {
     saveSafetySettings({
       ...defaultSafetySettings(), enabled: true, disclaimerAccepted: true,
       senderAlias: 'Alex', emergencyEmails: ['family@example.com']
@@ -158,8 +159,19 @@ describe('safety settings card', () => {
     fieldIn(webhook, 'safety.webhookUrl').dispatchEvent(new Event('input'));
     button('safety.save').click();
 
-    expect(document.querySelector('.safety-validation')?.textContent).toContain('safety.errRelay');
+    expect(document.querySelector('.safety-validation')?.textContent).not.toContain('safety.errRelay');
     expect(document.querySelector('.safety-validation')?.textContent).not.toContain('safety.failed');
+  });
+
+  it('starts configured webhooks collapsed and opens them on summary click', () => {
+    const webhook = { ...createWebhook('wecom'), url: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=test' };
+    saveSafetySettings({ ...defaultSafetySettings(), webhooks: [webhook] });
+    mount();
+    const configured = document.querySelector<HTMLDetailsElement>('.safety-webhook')!;
+    expect(configured.open).toBe(false);
+    expect(configured.querySelector(':scope > summary .settings-chevron')).not.toBeNull();
+    configured.querySelector<HTMLElement>(':scope > summary')!.click();
+    expect(configured.open).toBe(true);
   });
 
   it('adds, tests and removes a webhook without exposing its URL in status text', async () => {
@@ -170,15 +182,13 @@ describe('safety settings card', () => {
     button('safety.addWebhook').click();
     const webhook = document.querySelector<HTMLElement>('.safety-webhook')!;
     (fieldIn(webhook, 'safety.webhookUrl') as HTMLInputElement).value = 'https://hooks.example.com/secret-token';
-    (fieldIn(webhook, 'safety.relayProxyUrl') as HTMLInputElement).value = 'https://relay.example.com';
     fieldIn(webhook, 'safety.webhookUrl').dispatchEvent(new Event('input'));
-    fieldIn(webhook, 'safety.relayProxyUrl').dispatchEvent(new Event('input'));
     buttonIn(webhook, 'safety.webhookTest').click();
 
     await vi.waitFor(() => expect(mocks.sendWebhookTest).toHaveBeenCalledTimes(1));
     expect(mocks.sendWebhookTest.mock.calls[0][0].relayProxyUrl).toBe('');
     expect(mocks.sendWebhookTest.mock.calls[0][1].url).toContain('secret-token');
-    expect(mocks.sendWebhookTest.mock.calls[0][1].relayProxyUrl).toBe('https://relay.example.com');
+    expect(mocks.sendWebhookTest.mock.calls[0][1]).not.toHaveProperty('relayProxyUrl');
     expect(webhook.querySelector('.safety-webhook-status')?.textContent).toBe('safety.webhookTestOk');
     expect(document.body.textContent).not.toContain('secret-token');
 
@@ -219,12 +229,14 @@ describe('safety settings card', () => {
     await vi.waitFor(() => expect(mocks.sendEmailTest).toHaveBeenCalledTimes(1));
     expect(mocks.sendEmailTest.mock.calls[0][0]).toMatchObject({
       emailEnabled: true,
+      emailProvider: 'custom',
       emergencyEmails: ['family@example.com'],
       relayProxyUrl: 'https://email-relay.example.com'
     });
     button('safety.channelSave').click();
     expect(loadSafetySettings()).toMatchObject({
       emailEnabled: true,
+      emailProvider: 'custom',
       emergencyEmails: ['family@example.com'],
       relayProxyUrl: 'https://email-relay.example.com',
       webhooks: []
@@ -232,17 +244,24 @@ describe('safety settings card', () => {
     expect(document.querySelector('.safety-channel-section .safety-webhook-status')?.textContent).toBe('safety.channelSaved');
   });
 
-  it('offers a QQ SMTP preset and keeps its authorization code separate from the relay token', () => {
+  it('offers provider presets and tutorials while keeping authorization codes separate from relay tokens', () => {
     saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
     mount();
     const mode = field('safety.emailMode') as HTMLSelectElement;
     mode.value = 'relay';
     mode.dispatchEvent(new Event('change'));
     expect(document.querySelector('.safety-email-relay')).not.toHaveProperty('hidden', true);
-    button('safety.smtpQqPreset').click();
+    const provider = field('safety.emailProvider') as HTMLSelectElement;
+    expect([...provider.options].map((option) => option.value)).toEqual([
+      'custom', 'qq', 'netease163', 'netease126', 'gmail', 'outlook', 'yahoo', 'icloud', 'sina'
+    ]);
+    provider.value = 'qq';
+    provider.dispatchEvent(new Event('change'));
     expect(field('safety.smtpHost')).toHaveProperty('value', 'smtp.qq.com');
     expect(field('safety.smtpPort')).toHaveProperty('value', '465');
     expect(field('safety.smtpSecurity')).toHaveProperty('value', 'ssl');
+    expect(document.querySelector('.safety-email-tutorial-body')?.textContent).toContain('safety.emailProviders.qq.tutorial');
+    expect(document.querySelector('.safety-email-tutorial summary .settings-chevron')).not.toBeNull();
     expect(field('safety.smtpPassword').getAttribute('type')).toBe('password');
 
     (field('safety.emergencyEmails') as HTMLTextAreaElement).value = 'family@example.com';
@@ -258,7 +277,7 @@ describe('safety settings card', () => {
     button('safety.channelSave').click();
 
     expect(loadSafetySettings()).toMatchObject({
-      emailMode: 'relay', relayToken: 'relay-token', smtpHost: 'smtp.qq.com', smtpPort: 587,
+      emailMode: 'relay', emailProvider: 'qq', relayToken: 'relay-token', smtpHost: 'smtp.qq.com', smtpPort: 587,
       smtpSecurity: 'starttls', smtpUsername: 'alerts@qq.com',
       smtpPassword: '  smtp-authorization-code  ', smtpFrom: 'alerts@qq.com'
     });
@@ -304,6 +323,77 @@ describe('safety settings card', () => {
     await vi.waitFor(() => expect(mocks.sendWebhookTest).toHaveBeenCalledTimes(1));
     expect(mocks.sendWebhookTest.mock.calls[0][1]).toMatchObject({ chatId: '-1001234567890', messageThreadId: 42 });
     expect(telegram.querySelector('.safety-webhook-status')?.textContent).toBe('safety.telegramTestOk');
+  });
+
+  it('offers five-minute and custom automatic intervals plus the full battery threshold set', () => {
+    saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
+    mount();
+    const interval = field('safety.autoCheckIn') as HTMLSelectElement;
+    expect([...interval.options].map((option) => option.value)).toEqual(['0', '5', '15', '30', '60', 'custom']);
+    interval.value = 'custom';
+    interval.dispatchEvent(new Event('change'));
+    const custom = field('safety.customInterval') as HTMLInputElement;
+    expect(custom.closest<HTMLElement>('.field')?.hidden).toBe(false);
+    custom.value = '17';
+    custom.dispatchEvent(new Event('input'));
+    const battery = field('safety.lowBattery') as HTMLSelectElement;
+    expect([...battery.options].map((option) => option.value)).toEqual([
+      '0', '95', '90', '85', '80', '75', '70', '65', '60', '55', '50', '45', '40', '35', '30', '25', '20', '15', '10', '5'
+    ]);
+    battery.value = '95';
+    battery.dispatchEvent(new Event('change'));
+    button('safety.save').click();
+
+    expect(loadSafetySettings()).toMatchObject({ autoCheckInIntervalMin: 17, lowBatteryThreshold: 95 });
+    expect(document.querySelector('#safety-settings > summary .settings-chevron')).not.toBeNull();
+    const labels = [...document.querySelectorAll('#safety-settings .settings-subhead:not(.safety-channel-subhead)')].map((node) => node.textContent);
+    expect(labels).toEqual(['safety.profile', 'safety.automation', 'safety.channels']);
+  });
+
+  it.each([true, false])('rejects a blank custom interval without disabling the saved schedule (enabled: %s)', (enabled) => {
+    saveSafetySettings({
+      ...defaultSafetySettings(),
+      enabled,
+      disclaimerAccepted: true,
+      senderAlias: 'Alex',
+      emergencyEmails: ['family@example.com'],
+      autoCheckInIntervalMin: 17
+    });
+    mount();
+    const interval = field('safety.autoCheckIn') as HTMLSelectElement;
+    interval.value = 'custom';
+    interval.dispatchEvent(new Event('change'));
+    (field('safety.customInterval') as HTMLInputElement).value = '';
+    button('safety.save').click();
+
+    expect(document.querySelector('.safety-validation')).toHaveProperty('hidden', false);
+    expect(document.querySelector('.safety-validation')?.textContent).toContain('safety.errInterval');
+    expect(loadSafetySettings().autoCheckInIntervalMin).toBe(17);
+  });
+
+  it('rejects a blank custom interval when toggling Safety off', () => {
+    saveSafetySettings({
+      ...defaultSafetySettings(),
+      enabled: true,
+      disclaimerAccepted: true,
+      senderAlias: 'Alex',
+      emergencyEmails: ['family@example.com'],
+      autoCheckInIntervalMin: 17
+    });
+    mount();
+    const interval = field('safety.autoCheckIn') as HTMLSelectElement;
+    interval.value = 'custom';
+    interval.dispatchEvent(new Event('change'));
+    (field('safety.customInterval') as HTMLInputElement).value = '';
+    const enabled = document.querySelector<HTMLInputElement>('input[aria-label="safety.enable"]')!;
+    expect(enabled).toBeTruthy();
+    enabled.checked = false;
+    enabled.dispatchEvent(new Event('change'));
+
+    expect(document.querySelector('.safety-validation')).toHaveProperty('hidden', false);
+    expect(document.querySelector('.safety-validation')?.textContent).toContain('safety.errInterval');
+    expect(loadSafetySettings()).toMatchObject({ enabled: true, autoCheckInIntervalMin: 17 });
+    expect(enabled.checked).toBe(true);
   });
 
   it('persists current fields before sending a check-in test', async () => {

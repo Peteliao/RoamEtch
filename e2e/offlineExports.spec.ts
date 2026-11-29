@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
-import { gotoTripSection, gotoTab } from './utils';
+import { gotoTripSection, gotoTab, openSettingsCategory } from './utils';
 
 async function waitForApp(page: import('@playwright/test').Page) {
   await expect.poll(() => page.evaluate(() => Boolean((window as any).__lt))).toBe(true);
@@ -87,6 +87,7 @@ test('iPhone WebKit boots offline and exports trip data from the production shel
   expect(poster.subarray(1, 4).toString()).toBe('PNG');
 
   await gotoTab(offline, 'settings');
+  await openSettingsCategory(offline, 'data');
   await offline.getByRole('button', { name: '整库备份' }).click();
   const backupModal = offline.locator('.modal-backdrop .modal');
   await backupModal.locator('input[type="checkbox"]').uncheck();

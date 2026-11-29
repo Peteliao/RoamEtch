@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { blockExternal, gotoTab, openDemo } from './utils';
+import { blockExternal, gotoTab, openDemo, openSettingsCategory } from './utils';
 
 test('city footprint asks for consent, lights the map and reaches the share image', async ({ page }) => {
   await blockExternal(page);
@@ -23,6 +23,7 @@ test('city footprint asks for consent, lights the map and reaches the share imag
   });
   await openDemo(page);
   await gotoTab(page, 'settings');
+  await openSettingsCategory(page, 'maps');
   await page.getByRole('button', { name: '国内方案', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__lt.region.effective)).toBe('cn');
   await gotoTab(page, 'trips');
