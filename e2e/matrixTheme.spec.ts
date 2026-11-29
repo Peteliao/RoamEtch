@@ -91,7 +91,7 @@ test('reduced motion stops Matrix rain and OLED lock restores the saved theme', 
   await page.locator('.power-lock-entry').click();
   await expect(page.locator('#oled-dash.active')).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'matrix');
-  await expect(page.locator('#oled-dash button')).toHaveCount(1);
+  await expect(page.locator('#oled-dash button')).toHaveCount(2);
   expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}').theme, SETTINGS_KEY)).toBe('matrix');
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('#app')!, '::before').display)).toBe('none');
   expect(await page.evaluate(() => (window as any).__lt.recorder.rec.status)).toBe('recording');

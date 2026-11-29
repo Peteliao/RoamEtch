@@ -564,7 +564,7 @@ test('OLED SOS keeps the pocket lock active and hold unlock restores theme and m
   await page.locator('.power-lock-entry').click();
   await expect(page.locator('#oled-dash.active')).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'matrix');
-  await expect(page.locator('#oled-dash button')).toHaveCount(2);
+  await expect(page.locator('#oled-dash button')).toHaveCount(3);
   expect(await page.locator('#oled-dash .ps-sos .fgc').evaluate((node) => getComputedStyle(node).stroke)).toBe('rgb(255, 91, 91)');
 
   await hold(page, '.ps-sos', 2150);
