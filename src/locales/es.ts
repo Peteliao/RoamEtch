@@ -84,7 +84,15 @@ const es = {
     errGeneric: 'No se pudo iniciar la cámara web',
     errHint: 'Permite el acceso a la cámara y reinténtalo. La cámara integrada mantiene la página en primer plano para usar el GPS.',
     lockCountdown: 'Guardada · pantalla negra en {{s}} s',
-    lockNow: 'Bloquear ahora'
+    lockNow: 'Bloquear ahora',
+    lens: 'Elegir lente',
+    lensN: 'Cámara {{n}}',
+    zoom: 'Zoom óptico',
+    zoomValue: 'Zoom {{value}}×',
+    controlFail: 'Esta lente no admite ese ajuste',
+    errInterrupted: 'Cámara interrumpida',
+    errInterruptedHint: 'El sistema pudo liberar la cámara al bloquear la pantalla o cambiar de app. Reanuda la vista previa para continuar.',
+    resume: 'Reanudar cámara'
   },
   region: {
     title: 'Región del servicio', cn: 'Perfil de China', global: 'Perfil global',

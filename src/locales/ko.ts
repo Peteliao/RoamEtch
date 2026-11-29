@@ -86,7 +86,15 @@ const ko = {
     errGeneric: '웹 카메라를 시작하지 못했습니다',
     errHint: '카메라 접근을 허용하고 다시 시도하세요. 앱 내 카메라는 GPS를 위해 화면을 전면에 유지합니다.',
     lockCountdown: '저장됨 · {{s}}초 후 화면 꺼짐',
-    lockNow: '지금 잠금'
+    lockNow: '지금 잠금',
+    lens: '렌즈 선택',
+    lensN: '카메라 {{n}}',
+    zoom: '하드웨어 줌',
+    zoomValue: '줌 {{value}}배',
+    controlFail: '이 렌즈는 현재 조절을 지원하지 않습니다',
+    errInterrupted: '카메라가 중단되었습니다',
+    errInterruptedHint: '화면 잠금이나 앱 전환 후 카메라가 해제되었을 수 있습니다. 미리보기를 재개하세요.',
+    resume: '미리보기 재개'
   },
   region: {
     title: '서비스 지역', cn: '중국 프로필', global: '글로벌 프로필',

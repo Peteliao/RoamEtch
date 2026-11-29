@@ -9,6 +9,10 @@ import { processPhoto } from '../core/photos';
 import { saveOriginalPhoto } from '../core/deviceSave';
 import { CHAT_IMAGE_MAX_BYTES, CHAT_IMAGE_MAX_EDGE, LOCAL_IMAGE_MAX_PIXELS, chatImageLadder, readLocalImageHeader } from '../core/chatImage';
 import { cameraFocusPoint, requestCameraFocus } from './cameraFocus';
+import {
+  cameraTrackIsLive, cameraZoomStops, readCameraZoomRange, requestCameraZoom,
+  type CameraZoomRange
+} from './cameraControls';
 
 export type CameraFix = {
   lat: number;
@@ -132,7 +136,7 @@ async function compressChatShot(canvas: HTMLCanvasElement) {
   return best ? { ...best, oversize: best.blob.size > CHAT_IMAGE_MAX_BYTES } : null;
 }
 
-async function encodeQuickPhoto(canvas: HTMLCanvasElement): Promise<CameraPhoto & { original: Blob; originalWidth: number; originalHeight: number }> {
+async function encodeQuickPhoto(canvas: HTMLCanvasElement): Promise<CameraPhoto & { original?: Blob; originalWidth: number; originalHeight: number }> {
   const main = resizeCanvas(canvas, LOCAL_EDGE);
   const [blob, full] = await Promise.all([
     canvasBlob(main, 'image/jpeg', 0.82),
@@ -146,7 +150,7 @@ async function encodeQuickPhoto(canvas: HTMLCanvasElement): Promise<CameraPhoto 
     thumb: thumb || blob,
     width: main.width,
     height: main.height,
-    original: full || blob,
+    ...(full ? { original: full } : {}),
     originalWidth: canvas.width,
     originalHeight: canvas.height
   };
@@ -164,7 +168,7 @@ function blobToBase64(blob: Blob) {
   });
 }
 
-async function fileToCanvas(file: File, header?: { width: number; height: number }, maxEdge = CHAT_IMAGE_MAX_EDGE) {
+async function fileToCanvas(file: Blob, header?: { width: number; height: number }, maxEdge = CHAT_IMAGE_MAX_EDGE) {
   const size = header || await readLocalImageHeader(file);
   if (!size) throw new Error('image-too-large');
   return new Promise<HTMLCanvasElement>((resolve, reject) => {
@@ -212,9 +216,17 @@ export function openCamera(opts: CameraOptions) {
   let stream: MediaStream | null = null;
   let streamSeq = 0;
   let facing: 'environment' | 'user' = 'environment';
+  let selectedDeviceId = '';
+  let devices: MediaDeviceInfo[] = [];
+  let deviceSeq = 0;
+  let zoomRange: CameraZoomRange | null = null;
+  let zoomValue = 1;
+  let zoomSeq = 0;
   let torchOn = false;
   let videoReady = false;
   let busy = false;
+  let backgrounded = false;
+  let albumPickerOpen = false;
   let shotCount = 0;
   let idleTimer = 0;
   let hintTimer = 0;
@@ -256,9 +268,16 @@ export function openCamera(opts: CameraOptions) {
     title: t('camera.torch'), 'aria-label': t('camera.torch')
   }, icon('flash', 20));
   torchBtn.addEventListener('click', () => void toggleTorch());
+  const lensBtn = el('button', {
+    class: 'cam-topbtn cam-lens', type: 'button', hidden: true,
+    title: t('camera.lens'), 'aria-label': t('camera.lens'), 'aria-expanded': 'false'
+  }, icon('layers', 20));
+  const topActions = el('div', { class: 'cam-top-actions' }, torchBtn, lensBtn);
 
-  const top = el('div', { class: 'cam-top' }, closeBtn, el('div', { class: 'cam-head' }, title, sub), torchBtn);
+  const top = el('div', { class: 'cam-top' }, closeBtn, el('div', { class: 'cam-head' }, title, sub), topActions);
   const hint = el('div', { class: 'cam-hint' });
+  const zoomBar = el('div', { class: 'cam-zoom', role: 'group', 'aria-label': t('camera.zoom'), hidden: true });
+  const lensPanel = el('div', { class: 'cam-lens-panel', role: 'group', 'aria-label': t('camera.lens'), hidden: true });
   const flash = el('div', { class: 'cam-flash' });
   const toastEl = el('div', { class: 'cam-toast', hidden: true });
   const focusRing = el('div', { class: 'cam-focus-ring', hidden: true, 'aria-hidden': 'true' });
@@ -274,7 +293,7 @@ export function openCamera(opts: CameraOptions) {
   }, icon('refresh', 23), el('span', {}, t('camera.flip')));
   const leftSlot = opts.mode === 'chat' ? albumBtn : el('span', { class: 'cam-side-spacer' });
   const bottom = el('div', { class: 'cam-bottom' }, leftSlot, shutter, flipBtn);
-  const stage = el('div', { class: 'cam-stage' }, video, flash, focusRing, top, hint, toastEl, chip, bottom);
+  const stage = el('div', { class: 'cam-stage' }, video, flash, focusRing, top, zoomBar, lensPanel, hint, toastEl, chip, bottom);
   const overlay = el('div', {
     class: 'cam-overlay', role: 'dialog', 'aria-modal': 'true',
     'aria-label': title.textContent, tabindex: '-1'
@@ -296,7 +315,11 @@ export function openCamera(opts: CameraOptions) {
     clearTimeout(focusTimer);
     clearInterval(lockTick);
     clearTimeout(lockTimer);
+    deviceSeq++;
+    zoomSeq++;
     stopStream();
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    navigator.mediaDevices?.removeEventListener?.('devicechange', refreshDevices);
     releaseUrl(previewUrl);
     previewUrl = '';
     releaseUrl(chipUrl);
@@ -312,6 +335,22 @@ export function openCamera(opts: CameraOptions) {
 
   historyId = pushOverlayState(() => closeCamera(true));
   releaseFocus = trapFocus(overlay, { onEscape: () => closeCamera(), initial: closeBtn });
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  navigator.mediaDevices?.addEventListener?.('devicechange', refreshDevices);
+
+  function handleVisibilityChange() {
+    if (closed || document.hidden) {
+      if (closed || !stream) return;
+      backgrounded = true;
+      clearTimeout(idleTimer);
+      stopStream();
+      return;
+    }
+    if (!backgrounded) return;
+    backgrounded = false;
+    if (albumPickerOpen || preview || stage.querySelector('.cam-lockcard')) return;
+    if (!cameraTrackIsLive(stream?.getVideoTracks?.()[0])) showCameraError(new Error('interrupted'));
+  }
 
   function resetIdle() {
     if (!opts.idleCloseMs) return;
@@ -389,15 +428,20 @@ export function openCamera(opts: CameraOptions) {
 
   function stopTracks() {
     focusSeq++;
+    zoomSeq++;
     clearTimeout(focusTimer);
     focusTimer = 0;
     focusRing.hidden = true;
     focusRing.classList.remove('show');
-    if (!stream) return;
-    for (const track of stream.getTracks()) {
-      try { track.stop(); } catch { /* already ended */ }
-    }
+    closeLensPanel();
+    renderZoom(null, 1);
+    const previous = stream;
     stream = null;
+    if (previous) {
+      for (const track of previous.getTracks()) {
+        try { track.stop(); } catch { /* already ended */ }
+      }
+    }
     video.srcObject = null;
     videoReady = false;
     torchOn = false;
@@ -419,9 +463,10 @@ export function openCamera(opts: CameraOptions) {
   async function toggleTorch() {
     const track = stream?.getVideoTracks?.()[0];
     if (!track) return;
+    const desired = !torchOn;
     try {
-      torchOn = !torchOn;
-      await track.applyConstraints({ advanced: [{ torch: torchOn } as any] });
+      await track.applyConstraints({ advanced: [{ torch: desired } as any] });
+      torchOn = desired;
       torchBtn.classList.toggle('active', torchOn);
     } catch {
       torchOn = false;
@@ -429,11 +474,107 @@ export function openCamera(opts: CameraOptions) {
     }
   }
 
-  async function setupTorch() {
+  function setupCameraControls() {
     const track = stream?.getVideoTracks?.()[0];
-    const caps = (track as any)?.getCapabilities?.();
-    torchBtn.hidden = !(facing === 'environment' && caps?.torch);
+    if (!track) return;
+    let capabilities: any = null;
+    let settings: any = null;
+    try { capabilities = track.getCapabilities?.(); } catch { /* capability probing is optional */ }
+    try { settings = track.getSettings?.(); } catch { /* settings are optional */ }
+    torchBtn.hidden = !(facing === 'environment' && capabilities?.torch);
+    const range = readCameraZoomRange(capabilities);
+    const current = Number(settings?.zoom);
+    renderZoom(range, Number.isFinite(current) ? current : 1);
   }
+
+  function renderZoom(range: CameraZoomRange | null, current: number) {
+    zoomRange = range;
+    zoomValue = current;
+    zoomBar.replaceChildren();
+    const stops = cameraZoomStops(range);
+    zoomBar.hidden = stops.length < 2;
+    if (zoomBar.hidden) return;
+    for (const value of stops) {
+      const active = Math.abs(value - current) < 0.001;
+      const button = el('button', {
+        type: 'button', class: 'cam-zoom-btn' + (active ? ' active' : ''),
+        'aria-label': t('camera.zoomValue', { value: Number(value.toFixed(1)) }),
+        'aria-pressed': active ? 'true' : 'false',
+        onclick: () => void selectZoom(value)
+      }, `${Number(value.toFixed(1))}×`);
+      zoomBar.append(button);
+    }
+  }
+
+  async function selectZoom(value: number) {
+    const track = stream?.getVideoTracks?.()[0];
+    if (!track || !videoReady || busy) return;
+    const seq = ++zoomSeq;
+    const actual = await requestCameraZoom(track, value);
+    if (closed || seq !== zoomSeq || stream?.getVideoTracks?.()[0] !== track) return;
+    if (actual == null) {
+      camToast(t('camera.controlFail'), 'warn');
+      return;
+    }
+    renderZoom(zoomRange, actual);
+  }
+
+  function closeLensPanel() {
+    lensPanel.hidden = true;
+    lensBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderLensPanel() {
+    let settings: any = {};
+    try { settings = stream?.getVideoTracks?.()[0]?.getSettings?.() || {}; } catch { /* settings are optional */ }
+    const activeId = selectedDeviceId || settings.deviceId || '';
+    lensPanel.replaceChildren(
+      el('div', { class: 'cam-lens-head' },
+        el('strong', {}, t('camera.lens')),
+        el('button', { type: 'button', class: 'cam-panel-close', 'aria-label': t('common.close'), onclick: () => closeLensPanel() }, icon('x', 18))),
+      ...devices.map((device, index) => {
+        const active = !!activeId && device.deviceId === activeId;
+        const detail = active && video.videoWidth && video.videoHeight
+          ? `${video.videoWidth}×${video.videoHeight}` : '';
+        return el('button', {
+          type: 'button', class: 'cam-lens-option' + (active ? ' active' : ''),
+          'aria-pressed': active ? 'true' : 'false',
+          onclick: () => {
+            if (busy) return;
+            selectedDeviceId = device.deviceId;
+            closeLensPanel();
+            releasePreview();
+            void startStream();
+          }
+        }, el('span', {}, device.label || t('camera.lensN', { n: index + 1 })), detail ? el('small', {}, detail) : null);
+      })
+    );
+  }
+
+  async function refreshDevices() {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    const seq = ++deviceSeq;
+    let next: MediaDeviceInfo[] = [];
+    try { next = await navigator.mediaDevices.enumerateDevices(); } catch { /* keep the current list */ }
+    if (closed || seq !== deviceSeq) return;
+    devices = next.filter((device) => device.kind === 'videoinput');
+    lensBtn.hidden = devices.length < 2;
+    if (!lensPanel.hidden) renderLensPanel();
+  }
+
+  lensBtn.addEventListener('click', () => {
+    if (lensPanel.hidden) {
+      renderLensPanel();
+      lensPanel.hidden = false;
+      lensBtn.setAttribute('aria-expanded', 'true');
+    } else {
+      closeLensPanel();
+    }
+  });
+  stage.addEventListener('click', (event) => {
+    const target = event.target as Node;
+    if (!lensPanel.hidden && !lensPanel.contains(target) && !lensBtn.contains(target)) closeLensPanel();
+  });
 
   async function focusAt(clientX: number, clientY: number) {
     if (closed || !videoReady || busy || preview) return;
@@ -471,6 +612,7 @@ export function openCamera(opts: CameraOptions) {
   async function startStream() {
     if (closed) return;
     const seq = ++streamSeq;
+    backgrounded = false;
     stopTracks();
     if (!cameraApiAvailable()) {
       showCameraError(new Error('unsupported'));
@@ -478,16 +620,15 @@ export function openCamera(opts: CameraOptions) {
     }
     videoReady = false;
     shutter.disabled = true;
+    const videoConstraints: any = {
+      width: { ideal: 1920 },
+      height: { ideal: 1080 }
+    };
+    if (selectedDeviceId) videoConstraints.deviceId = { exact: selectedDeviceId };
+    else videoConstraints.facingMode = { ideal: facing };
     let pending: Promise<MediaStream>;
     try {
-      pending = navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: { ideal: facing },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 }
-        }
-      });
+      pending = navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
     } catch (e) {
       showCameraError(e);
       return;
@@ -500,6 +641,12 @@ export function openCamera(opts: CameraOptions) {
       }
       stream = media;
       video.srcObject = media;
+      const track = media.getVideoTracks?.()[0];
+      track?.addEventListener?.('ended', () => {
+        if (closed || stream !== media) return;
+        stopTracks();
+        if (!preview) showCameraError(new Error('interrupted'));
+      });
       try { await video.play(); } catch { /* metadata still loads */ }
       await new Promise<void>((resolve) => {
         if (video.videoWidth) { resolve(); return; }
@@ -524,12 +671,23 @@ export function openCamera(opts: CameraOptions) {
       }
       videoReady = true;
       stage.querySelector('.cam-error')?.remove();
-      void setupTorch();
+      try {
+        const settings = track?.getSettings?.();
+        if (settings?.facingMode === 'environment' || settings?.facingMode === 'user') facing = settings.facingMode;
+      } catch { /* facing mode is optional */ }
+      setupCameraControls();
+      void refreshDevices();
       refreshHint();
       setBusy(false);
       resetIdle();
     } catch (e) {
       if (closed || seq !== streamSeq) return;
+      const name = String((e as any)?.name || '');
+      if (selectedDeviceId && (name === 'OverconstrainedError' || name === 'NotFoundError')) {
+        selectedDeviceId = '';
+        void startStream();
+        return;
+      }
       showCameraError(e);
     }
   }
@@ -539,25 +697,26 @@ export function openCamera(opts: CameraOptions) {
     stopTracks();
     shutter.disabled = true;
     const name = String(err?.name || err?.message || '');
-    const titleKey = name === 'NotAllowedError' || name === 'SecurityError'
-      ? 'camera.errPermission'
-      : name === 'NotFoundError' || name === 'OverconstrainedError'
-        ? 'camera.errMissing'
-        : name === 'NotReadableError' || name === 'AbortError'
-          ? 'camera.errBusy'
-          : 'camera.errGeneric';
+    const interrupted = name === 'interrupted' || err?.message === 'interrupted';
+    const titleKey = interrupted
+      ? 'camera.errInterrupted'
+      : name === 'NotAllowedError' || name === 'SecurityError'
+        ? 'camera.errPermission'
+        : name === 'NotFoundError' || name === 'OverconstrainedError'
+          ? 'camera.errMissing'
+          : name === 'NotReadableError' || name === 'AbortError'
+            ? 'camera.errBusy'
+            : 'camera.errGeneric';
     const panel = el('div', { class: 'cam-error' },
       el('span', { class: 'cam-error-ic' }, icon('camera', 34)),
       el('h3', {}, t(titleKey)),
-      el('p', {}, t('camera.errHint')),
+      el('p', {}, t(interrupted ? 'camera.errInterruptedHint' : 'camera.errHint')),
       el('div', { class: 'cam-error-actions' },
-        el('button', { class: 'cam-btn primary', type: 'button', onclick: () => { panel.remove(); void startStream(); } }, t('common.retry')),
+        el('button', { class: 'cam-btn primary', type: 'button', onclick: () => { panel.remove(); void startStream(); } }, t(interrupted ? 'camera.resume' : 'common.retry')),
         el('button', { class: 'cam-btn', type: 'button', onclick: () => closeCamera() }, t('common.close'))
       ),
-      opts.mode === 'chat'
-        ? el('button', { class: 'cam-link', type: 'button', onclick: () => { panel.remove(); void useAlbum(); } }, t('camera.pickAlbum'))
-        : null,
-      opts.mode === 'chat' ? el('p', { class: 'cam-warn' }, t('camera.albumWarn')) : null
+      el('button', { class: 'cam-link', type: 'button', onclick: () => void useAlbum() }, t('camera.pickAlbum')),
+      el('p', { class: 'cam-warn' }, t('camera.albumWarn'))
     );
     stage.querySelector('.cam-error')?.remove();
     stage.append(panel);
@@ -570,6 +729,31 @@ export function openCamera(opts: CameraOptions) {
     canvas.height = video.videoHeight;
     canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
     return canvas;
+  }
+
+  async function captureQuickCanvas() {
+    const track = stream?.getVideoTracks?.()[0];
+    const ImageCaptureCtor = (globalThis as any).ImageCapture;
+    if (track && typeof ImageCaptureCtor === 'function') {
+      let timer = 0;
+      try {
+        const capture = new ImageCaptureCtor(track);
+        const blob = await Promise.race([
+          capture.takePhoto(),
+          new Promise<never>((_, reject) => {
+            timer = window.setTimeout(() => reject(new Error('image-capture-timeout')), 3000);
+          })
+        ]);
+        const header = await readLocalImageHeader(blob);
+        if (!header) throw new Error('image-capture-invalid');
+        return await fileToCanvas(blob, header, Number.POSITIVE_INFINITY);
+      } catch {
+        // Fall through to the universally available video-frame capture.
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return grabFrame();
   }
 
   async function openChatPreview(canvas: HTMLCanvasElement) {
@@ -692,24 +876,42 @@ export function openCamera(opts: CameraOptions) {
   }
 
   async function useAlbum() {
+    albumPickerOpen = true;
     const file = await albumFile();
-    if (!file || closed) return;
+    albumPickerOpen = false;
+    if (closed) return;
+    if (!file) {
+      if (!stream && !preview && opts.mode !== 'oled') showCameraError(new Error('interrupted'));
+      return;
+    }
     const header = await readLocalImageHeader(file);
     if (closed) return;
-    if (!header) { camToast(t('camera.imageReject'), 'err'); return; }
+    if (!header) {
+      camToast(t('camera.imageReject'), 'err');
+      if (!stream) showCameraError(new Error('interrupted'));
+      return;
+    }
+    stage.querySelector('.cam-error')?.remove();
     if (opts.mode === 'chat') {
       try {
         const canvas = await fileToCanvas(file, header, Number.POSITIVE_INFINITY);
         await openChatPreview(canvas);
       } catch {
-        if (!closed) camToast(t('camera.compressFail'), 'err');
+        if (!closed) {
+          camToast(t('camera.compressFail'), 'err');
+          if (!stream) showCameraError(new Error('interrupted'));
+        }
       }
       return;
     }
     try {
       const fix = await readFix(true);
       if (closed) return;
-      if (!fix) { camToast(t('camera.noFix'), 'warn'); return; }
+      if (!fix) {
+        camToast(t('camera.noFix'), 'warn');
+        if (!stream) void startStream();
+        return;
+      }
       const processed = await processPhoto(file);
       await saveQuickShot({
         blob: processed.blob,
@@ -722,8 +924,12 @@ export function openCamera(opts: CameraOptions) {
         takenAt: processed.exif?.time || Date.now(),
         fix
       });
+      if (!closed && opts.mode !== 'oled' && !videoReady && !stage.querySelector('.cam-lockcard')) void startStream();
     } catch {
-      if (!closed) camToast(t('camera.saveFail'), 'err');
+      if (!closed) {
+        camToast(t('camera.saveFail'), 'err');
+        if (!stream) void startStream();
+      }
     }
   }
 
@@ -847,11 +1053,12 @@ export function openCamera(opts: CameraOptions) {
       const fix = await readFix(true);
       if (closed) return;
       if (!fix) { camToast(t('camera.noFix'), 'warn'); return; }
-      const canvas = grabFrame();
-      if (!canvas) { camToast(t('camera.noFrame'), 'warn'); return; }
-      const takenAt = Date.now();
       showFlash();
       vibrate();
+      const canvas = await captureQuickCanvas();
+      if (closed) return;
+      if (!canvas) { camToast(t('camera.noFrame'), 'warn'); return; }
+      const takenAt = Date.now();
       const encoded = await encodeQuickPhoto(canvas);
       await saveQuickShot({ ...encoded, takenAt, fix });
     } catch {
@@ -878,6 +1085,7 @@ export function openCamera(opts: CameraOptions) {
   albumBtn.addEventListener('click', () => void useAlbum());
   flipBtn.addEventListener('click', () => {
     if (busy) return;
+    selectedDeviceId = '';
     facing = facing === 'environment' ? 'user' : 'environment';
     releasePreview();
     void startStream();

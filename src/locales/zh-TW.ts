@@ -84,7 +84,15 @@ const zhTW = {
     errGeneric: '無法啟動網路攝影機',
     errHint: '請允許相機存取後重試。應用程式內相機會保持頁面在前景以取得 GPS。',
     lockCountdown: '已儲存 · {{s}} 秒後熄屏',
-    lockNow: '立即鎖定'
+    lockNow: '立即鎖定',
+    lens: '選擇鏡頭',
+    lensN: '鏡頭 {{n}}',
+    zoom: '硬體變焦',
+    zoomValue: '變焦 {{value}} 倍',
+    controlFail: '此鏡頭不支援目前調整',
+    errInterrupted: '相機已中斷',
+    errInterruptedHint: '系統可能因鎖定畫面或切換應用程式回收相機，請恢復預覽後繼續。',
+    resume: '恢復預覽'
   },
   region: {
     title: '服務地區', cn: '中國大陸設定檔', global: '全球設定檔',

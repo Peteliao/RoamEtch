@@ -69,6 +69,88 @@ async function installCameraFocusMock(page: Page, opts: { supported?: boolean; c
   }, opts);
 }
 
+async function installCameraControlsMock(page: Page, opts: { zoom?: boolean; torch?: boolean; deviceCount?: number } = {}) {
+  await page.evaluate((options) => {
+    const w = window as any;
+    const labels = ['后置主摄', '前置人像', '后置长焦'];
+    w.__cameraControlsMock = {
+      zoom: options.zoom ?? true,
+      torch: options.torch ?? true,
+      zoomValue: 1,
+      torchOn: false,
+      requests: [] as any[],
+      constraints: [] as any[],
+      streams: [] as MediaStream[]
+    };
+    const state = w.__cameraControlsMock;
+    const media = navigator.mediaDevices;
+    const getUserMedia = media.getUserMedia.bind(media);
+    media.getUserMedia = async (constraints) => {
+      const requested = constraints.video?.deviceId?.exact || constraints.video?.facingMode?.ideal || 'default';
+      state.requests.push(requested);
+      const actualVideo = { ...constraints.video };
+      delete actualVideo.deviceId;
+      actualVideo.facingMode = { ideal: requested === 'user' || requested === 'front-camera' ? 'user' : 'environment' };
+      const stream = await getUserMedia({ audio: false, video: actualVideo });
+      state.streams.push(stream);
+      for (const track of stream.getVideoTracks()) {
+        const getSettings = track.getSettings.bind(track);
+        track.getCapabilities = () => ({
+          ...(state.zoom ? { zoom: { min: 0.5, max: 3, step: 0.1 } } : {}),
+          torch: state.torch
+        } as any);
+        track.getSettings = () => ({
+          ...getSettings(),
+          deviceId: state.requests[state.requests.length - 1] === 'front-camera' ? 'front-camera' : 'rear-wide',
+          facingMode: state.requests[state.requests.length - 1] === 'user' ? 'user' : 'environment',
+          zoom: state.zoomValue,
+          torch: state.torchOn
+        } as any);
+        track.applyConstraints = async (next: any) => {
+          for (const advanced of next.advanced || []) {
+            if (Number.isFinite(advanced.zoom)) state.zoomValue = advanced.zoom;
+            if (typeof advanced.torch === 'boolean') state.torchOn = advanced.torch;
+          }
+          state.constraints.push(next);
+        };
+      }
+      return stream;
+    };
+    media.enumerateDevices = async () => Array.from({ length: options.deviceCount ?? 3 }, (_, index) => ({
+      deviceId: index === 0 ? 'rear-wide' : index === 1 ? 'front-camera' : 'rear-tele',
+      groupId: `group-${index}`,
+      kind: 'videoinput',
+      label: labels[index],
+      toJSON: () => ({})
+    })) as any;
+  }, opts);
+}
+
+async function installImageCaptureMock(page: Page, reject = false) {
+  await page.evaluate((shouldReject) => {
+    const w = window as any;
+    w.__imageCaptureMock = { calls: 0, reject: shouldReject };
+    (window as any).ImageCapture = class {
+      constructor(_track: MediaStreamTrack) {}
+      async takePhoto() {
+        const state = w.__imageCaptureMock;
+        state.calls++;
+        if (state.reject) throw new DOMException('Unsupported', 'NotSupportedError');
+        const canvas = document.createElement('canvas');
+        canvas.width = 1280;
+        canvas.height = 720;
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = '#d94841';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        return await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('encode-failed'));
+        }, 'image/jpeg', 0.95));
+      }
+    };
+  }, reject);
+}
+
 function jpegHeaderBuffer(width: number, height: number) {
   const bytes = Buffer.alloc(21);
   bytes.set([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08]);
@@ -194,6 +276,143 @@ test('camera focus silently degrades when capabilities, constraints, or settings
 
   await page.locator('.cam-shutter').click();
   await expect(page.locator('.cam-chip')).toContainText('已保存拍照节点 #1');
+});
+
+test('camera exposes only real hardware zoom and switches enumerated lenses without stale streams', async ({ page }) => {
+  await openSimRecord(page);
+  await installCameraControlsMock(page);
+  await openRecordingCamera(page);
+
+  const zoom = page.locator('.cam-zoom');
+  await expect(zoom).toBeVisible();
+  await expect(zoom.locator('.cam-zoom-btn')).toHaveText(['0.5×', '1×', '2×', '3×']);
+  await zoom.getByRole('button', { name: '变焦 2 倍', exact: true }).click();
+  await expect(zoom.getByRole('button', { name: '变焦 2 倍', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => (window as any).__cameraControlsMock.zoomValue)).toBe(2);
+
+  await page.locator('.cam-lens').click();
+  const panel = page.locator('.cam-lens-panel');
+  await expect(panel.locator('.cam-lens-option')).toHaveCount(3);
+  await panel.getByRole('button', { name: /后置长焦/ }).click();
+  await expect(panel).toBeHidden();
+  await expect(page.locator('.cam-shutter')).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__cameraControlsMock.requests.at(-1))).toBe('rear-tele');
+  expect(await page.evaluate(() => (window as any).__cameraControlsMock.streams[0].getVideoTracks()[0].readyState)).toBe('ended');
+
+  await page.locator('.cam-side').filter({ hasText: '翻转' }).click();
+  await expect(page.locator('.cam-shutter')).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__cameraControlsMock.requests.at(-1))).toBe('user');
+  expect(await page.evaluate(() => (window as any).__cameraControlsMock.streams[1].getVideoTracks()[0].readyState)).toBe('ended');
+  await page.locator('.cam-shutter').click();
+  await expect(page.locator('.cam-chip')).toContainText('已保存拍照节点 #1');
+});
+
+test('camera permission failure keeps retry and album import available', async ({ page }) => {
+  await openSimRecord(page);
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Permission denied', 'NotAllowedError'); };
+    (window as any).ImageCapture = undefined;
+  });
+  await openRecordingCamera(page);
+  await expect(page.locator('.cam-error')).toContainText('相机权限未开启');
+  await expect(page.getByRole('button', { name: '重试', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '从相册选择', exact: true })).toBeVisible();
+  await expect(page.locator('.cam-shutter')).toBeDisabled();
+});
+
+test('unsupported camera controls stay hidden and normal capture still works', async ({ page }) => {
+  await openSimRecord(page);
+  await installCameraControlsMock(page, { zoom: false, torch: false, deviceCount: 1 });
+  await page.evaluate(() => { (window as any).ImageCapture = undefined; });
+  await openRecordingCamera(page);
+  await expect(page.locator('.cam-zoom')).toBeHidden();
+  await expect(page.locator('.cam-lens')).toBeHidden();
+  await expect(page.locator('.cam-torch')).toBeHidden();
+  await page.locator('.cam-shutter').click();
+  await expect(page.locator('.cam-chip')).toContainText('已保存拍照节点 #1');
+});
+
+test('quick capture prefers ImageCapture and falls back to the video frame after a rejection', async ({ page }) => {
+  await openSimRecord(page);
+  await installImageCaptureMock(page);
+  await openRecordingCamera(page);
+  await expect(page.locator('.cam-shutter')).toBeEnabled({ timeout: 20_000 });
+  const videoSize = await page.locator('.cam-video').evaluate((node) => ({
+    width: (node as HTMLVideoElement).videoWidth,
+    height: (node as HTMLVideoElement).videoHeight
+  }));
+
+  await page.locator('.cam-shutter').click();
+  await expect(page.locator('.cam-chip')).toContainText('已保存拍照节点 #1');
+  const first = await page.evaluate(async () => {
+    const tripId = window.__lt.recorder.rec.tripId;
+    const waypoint = (await window.__lt.store.db.waypoints.where('tripId').equals(tripId).toArray()).find((item: any) => item.type === 'photo');
+    const media = await window.__lt.store.db.media.get(waypoint.mediaIds[0]);
+    return { width: media.width, height: media.height, calls: (window as any).__imageCaptureMock.calls };
+  });
+  expect(first).toEqual({ width: 1280, height: 720, calls: 1 });
+
+  await page.evaluate(() => { (window as any).__imageCaptureMock.reject = true; });
+  await page.locator('.cam-shutter').click();
+  await expect(page.locator('.cam-chip')).toContainText('已保存拍照节点 #2');
+  const second = await page.evaluate(async () => {
+    const tripId = window.__lt.recorder.rec.tripId;
+    const waypoints = (await window.__lt.store.db.waypoints.where('tripId').equals(tripId).toArray())
+      .filter((item: any) => item.type === 'photo').sort((a: any, b: any) => a.time - b.time);
+    const media = await window.__lt.store.db.media.get(waypoints.at(-1).mediaIds[0]);
+    return { width: media.width, height: media.height, calls: (window as any).__imageCaptureMock.calls };
+  });
+  const fallbackScale = Math.min(1, 1600 / Math.max(videoSize.width, videoSize.height));
+  expect(second).toEqual({
+    width: Math.max(1, Math.round(videoSize.width * fallbackScale)),
+    height: Math.max(1, Math.round(videoSize.height * fallbackScale)),
+    calls: 2
+  });
+});
+
+test('backgrounding releases the camera and foreground recovery requires an explicit resume', async ({ page }) => {
+  await openSimRecord(page);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__cameraHidden = false;
+    w.__cameraRequests = 0;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => w.__cameraHidden });
+    const media = navigator.mediaDevices;
+    const getUserMedia = media.getUserMedia.bind(media);
+    media.getUserMedia = async (constraints) => {
+      w.__cameraRequests++;
+      return getUserMedia(constraints);
+    };
+    (window as any).ImageCapture = undefined;
+  });
+  await openRecordingCamera(page);
+  await expect(page.locator('.cam-shutter')).toBeEnabled({ timeout: 20_000 });
+  const requests = await page.evaluate(() => (window as any).__cameraRequests);
+  const trackState = await page.locator('.cam-video').evaluate((node) => {
+    const track = (node as HTMLVideoElement).srcObject?.getVideoTracks()[0];
+    if (!track) return { readyState: 'missing' };
+    (window as any).__cameraTrack = track;
+    return { readyState: track.readyState };
+  });
+  expect(trackState.readyState).toBe('live');
+
+  await page.evaluate(() => {
+    (window as any).__cameraHidden = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.locator('.cam-shutter')).toBeDisabled();
+  expect(await page.locator('.cam-video').evaluate((node) => (node as HTMLVideoElement).srcObject)).toBeNull();
+  expect(await page.evaluate(() => (window as any).__cameraTrack.readyState)).toBe('ended');
+
+  await page.evaluate(() => {
+    (window as any).__cameraHidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.locator('.cam-error')).toContainText('相机已中断');
+  expect(await page.evaluate(() => (window as any).__cameraRequests)).toBe(requests);
+  await page.getByRole('button', { name: '恢复取景', exact: true }).click();
+  await expect(page.locator('.cam-shutter')).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__cameraRequests)).toBe(requests + 1);
 });
 
 test('quick camera saves a photo waypoint, supports undo and burst count', async ({ page }) => {

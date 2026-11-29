@@ -4,6 +4,18 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.16.0] - 2026-11-29
+
+### Added
+
+- Added capability-driven lens selection and hardware zoom shortcuts to the embedded
+  camera, shown only when the browser exposes real video inputs and zoom controls.
+- Added ImageCapture-first photo capture with validated Canvas fallback, preserving
+  the existing local photo waypoint, GPS, thumbnail, and EXIF-free export flows.
+- Added explicit camera interruption recovery after backgrounding or track loss, with
+  album import available from every camera error state and localized guidance in all
+  six supported languages.
+
 ## [3.15.3] - 2026-11-29
 
 ### Fixed

@@ -84,7 +84,15 @@ const ja = {
     errGeneric: 'Webカメラを起動できませんでした',
     errHint: 'カメラへのアクセスを許可して再試行してください。アプリ内カメラは画面を前面に保ち、GPSを維持します',
     lockCountdown: '保存しました · {{s}}秒後に画面を消灯',
-    lockNow: '今すぐロック'
+    lockNow: '今すぐロック',
+    lens: 'レンズを選択',
+    lensN: 'カメラ {{n}}',
+    zoom: '光学ズーム',
+    zoomValue: 'ズーム {{value}}倍',
+    controlFail: 'このレンズは現在の調整に対応していません',
+    errInterrupted: 'カメラが中断されました',
+    errInterruptedHint: '画面ロックやアプリの切り替えでカメラが解放された可能性があります。プレビューを再開してください。',
+    resume: 'プレビューを再開'
   },
   region: {
     title: 'サービス地域', cn: '中国プロファイル', global: 'グローバルプロファイル',

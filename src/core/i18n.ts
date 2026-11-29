@@ -95,7 +95,15 @@ const zh = {
     errGeneric: '无法启动网页相机',
     errHint: '请允许浏览器使用相机后重试。网页相机不会切走页面，定位可继续记录。',
     lockCountdown: '已保存 · {{s}} 秒后自动黑屏锁定',
-    lockNow: '立即锁定'
+    lockNow: '立即锁定',
+    lens: '选择镜头',
+    lensN: '镜头 {{n}}',
+    zoom: '硬件变焦',
+    zoomValue: '变焦 {{value}} 倍',
+    controlFail: '此镜头不支持当前调整',
+    errInterrupted: '相机已中断',
+    errInterruptedHint: '系统可能因锁屏或切换应用回收了相机，请恢复取景后继续。',
+    resume: '恢复取景'
   },
   region: {
     title: '服务环境', cn: '国内方案', global: '海外方案',
@@ -1966,7 +1974,15 @@ const en = {
     errGeneric: 'Web camera could not start',
     errHint: 'Allow camera access and retry. The in-app camera keeps the page foregrounded for GPS.',
     lockCountdown: 'Saved · blacking out in {{s}} s',
-    lockNow: 'Lock now'
+    lockNow: 'Lock now',
+    lens: 'Choose lens',
+    lensN: 'Camera {{n}}',
+    zoom: 'Hardware zoom',
+    zoomValue: 'Zoom {{value}}×',
+    controlFail: 'This lens does not support that adjustment',
+    errInterrupted: 'Camera interrupted',
+    errInterruptedHint: 'The system may have reclaimed the camera after locking the screen or switching apps. Resume the preview to continue.',
+    resume: 'Resume camera'
   },
   region: {
     title: 'Service region', cn: 'China profile', global: 'Global profile',
