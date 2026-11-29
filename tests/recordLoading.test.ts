@@ -524,19 +524,24 @@ describe('record view bounded loading', () => {
       expect(mocks.rec.status).toBe('idle');
     });
 
-    it('keeps the entry disabled in the finished state', async () => {
+    it('re-enables the entry after saving and exiting a finished trip view', async () => {
       const view = await mount();
-      await waitForIdleInit();
+      await finish(view.view);
       const entry = view.view.querySelector('.power-lock-entry') as HTMLButtonElement;
-      await vi.waitFor(() => expect(entry.disabled).toBe(false));
-
-      mocks.rec.status = 'finished';
-      view.refresh();
-      entry.click();
-
       expect(entry.disabled).toBe(true);
-      expect(view.isPowerLockActive()).toBe(false);
-      expect(mocks.maps[0].pauseRendering).not.toHaveBeenCalled();
+
+      (view.view.querySelector('[data-result-action="done"]') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(view.view.querySelector('.record-result-sheet')).toBeNull());
+      expect(view.view.querySelector('.vt-name')).not.toBeNull();
+      expect(entry.disabled).toBe(true);
+
+      (view.view.querySelector('.vt-name + button') as HTMLButtonElement).click();
+      expect(view.view.querySelector('.vt-name')).toBeNull();
+      expect(mocks.rec.status).toBe('finished');
+      expect(entry.disabled).toBe(false);
+
+      entry.click();
+      expect(view.isPowerLockActive()).toBe(true);
     });
 
     it('reacquires the wake lock on pause and direct stop while OLED is active', async () => {

@@ -234,8 +234,8 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   on('history:changed', syncEditTools);
 
   function canEnterPowerLock() {
-    return !!map && !map.destroyed && !powerLockBusy && !powerLockExitPromise
-      && (rec.status === 'idle' || rec.status === 'recording' || rec.status === 'paused');
+    return !!map && !map.destroyed && !powerLockBusy && !powerLockExitPromise && !viewingTrip
+      && (rec.status === 'idle' || rec.status === 'recording' || rec.status === 'paused' || rec.status === 'finished');
   }
   function syncPowerLockEntry() {
     if (powerLockEntry) powerLockEntry.disabled = !canEnterPowerLock();
@@ -931,6 +931,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   function renderViewBar() {
     viewBar.innerHTML = '';
     syncEditTools();
+    syncPowerLockEntry();
     if (!viewingTrip || rec.status === 'recording' || rec.status === 'paused') { viewBar.style.display = 'none'; return; }
     viewBar.style.display = '';
     viewBar.append(

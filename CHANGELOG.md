@@ -4,6 +4,13 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.15.3] - 2026-11-29
+
+### Fixed
+
+- Restored the OLED pocket-lock button after saving a finished trip and exiting
+  its record-view preview, while keeping it disabled during trip viewing.
+
 ## [3.15.2] - 2026-11-29
 
 ### Changed

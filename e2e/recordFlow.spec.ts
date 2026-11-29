@@ -220,6 +220,17 @@ test('pocket lock is passive, keeps recording, and restores the same paused map 
   await expect(entry).toBeDisabled();
   await expect(page.locator('.iconbtn[aria-label="编辑模式"]')).toBeDisabled();
   await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+
+  await page.getByRole('button', { name: '退出查看', exact: true }).click();
+  await expect(page.locator('.vt-name')).toHaveCount(0);
+  await expect(entry).toBeEnabled();
+  expect(await page.evaluate(() => window.__lt.recorder.rec.status)).toBe('finished');
+
+  await entry.click();
+  await expect(page.locator('#oled-dash.active')).toBeVisible();
+  await hold(page, '.ps-unlock');
+  await expect(page.locator('#oled-dash.active')).toHaveCount(0);
+  await expect(entry).toBeEnabled();
 });
 
 test('pocket lock brightness stays readable at its minimum and persists', async ({ page }) => {
