@@ -3,8 +3,7 @@ import { t } from '../core/i18n';
 import { on, setScope, clearScope } from '../core/events';
 import { regionState, regionLabel, setRegionMode } from '../core/region';
 import { get } from '../core/settings';
-import { weatherIcon, weatherCodeKey } from '../core/weather';
-import { primaryWeatherAlert } from '../core/weatherLive';
+import { buildWeatherPresentation, weatherAlertLabel, weatherHourLabel, weatherTemperature, WEATHER_ROTATE_MS } from './weatherPresentation';
 import { refreshWeather, weatherState } from '../core/weatherService';
 import { rec } from '../core/recorder';
 import { getMeetSnapshot } from '../core/meet';
@@ -64,7 +63,12 @@ export function createShell(root) {
     fsBtn.style.display = 'none';
   }
   renderFsBtn();
-  const weatherChip = el('button', { class: 'weather-chip', 'aria-live': 'polite', 'aria-atomic': 'true' });
+  const weatherChip = el('button', { class: 'weather-chip', 'aria-atomic': 'true' });
+  let weatherFrameIndex = 0;
+  let weatherRotation: number | null = null;
+  let weatherHovered = false;
+  let weatherFocused = false;
+  const reducedWeatherMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   topbar.append(brand, weatherChip, el('span', { class: 'spacer' }), teamButton, recButton, fsBtn, regionChip);
 
   const viewsBox = el('div', { class: 'views' });
@@ -89,11 +93,6 @@ export function createShell(root) {
     return new Date(time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
-  function weatherAlertLabel(alert) {
-    const kind = t(`weather.alerts.${alert.kind}`);
-    return `${t(`weather.levels.${alert.level}`)} · ${kind}${alert.forecast ? ` · ${t('weather.forecast')}` : ''}`;
-  }
-
   function weatherErrorLabel(error) {
     if (error === 'weather-offline') return t('weather.errorOffline');
     if (error?.startsWith('weather-custom')) return t('weather.errorCustom');
@@ -105,43 +104,69 @@ export function createShell(root) {
     return t(`weather.providers.${id}`);
   }
 
-  function renderWeatherChip() {
-    weatherChip.hidden = !get('weatherEnabled');
-    if (weatherChip.hidden) return;
+  function syncWeatherRotation() {
+    if (weatherRotation != null) {
+      window.clearInterval(weatherRotation);
+      weatherRotation = null;
+    }
     const current = weatherState.current;
-    const alert = get('weatherAlertEnabled') && current ? primaryWeatherAlert(current.alerts) : null;
+    if (!get('weatherEnabled') || !current || weatherHovered || weatherFocused
+      || document.hidden || reducedWeatherMotion?.matches) return;
+    const presentation = buildWeatherPresentation(current, get('units'), get('weatherAlertEnabled'));
+    if (presentation.alert || presentation.frames.length < 2) return;
+    weatherRotation = window.setInterval(() => {
+      weatherFrameIndex = (weatherFrameIndex + 1) % presentation.frames.length;
+      renderWeatherChip(false);
+    }, WEATHER_ROTATE_MS);
+  }
+
+  function renderWeatherChip(resetFrame = true) {
+    weatherChip.hidden = !get('weatherEnabled');
+    if (resetFrame) weatherFrameIndex = 0;
+    if (weatherChip.hidden) {
+      syncWeatherRotation();
+      return;
+    }
+    const current = weatherState.current;
+    const presentation = current ? buildWeatherPresentation(current, get('units'), get('weatherAlertEnabled')) : null;
+    const alert = presentation?.alert;
     weatherChip.className = `weather-chip${alert ? ` alert ${alert.level}` : ''}${weatherState.fetching ? ' fetching' : ''}`;
     weatherChip.innerHTML = '';
     if (!current) {
       weatherChip.append(
-        el('span', { class: 'weather-icon' }, weatherState.fetching ? '…' : '—'),
+        el('span', { class: 'weather-icon', 'aria-hidden': 'true' }, weatherState.fetching ? '…' : '—'),
         el('span', { class: 'weather-condition' }, t(weatherState.fetching ? 'weather.fetching' : weatherState.location ? 'weather.unavailable' : 'weather.waiting'))
       );
       weatherChip.title = t('weather.title');
       weatherChip.setAttribute('aria-label', weatherChip.title);
+      syncWeatherRotation();
       return;
     }
-    const temp = current.summary.temp;
-    const celsius = temp != null && Number.isFinite(temp);
-    const shownTemp = celsius ? Math.round(get('units') === 'imperial' ? temp * 9 / 5 + 32 : temp) : null;
-    const condition = alert
-      ? t(`weather.alerts.${alert.kind}`)
-      : current.summary.condition?.trim() || t(`story.codes.${weatherCodeKey(current.summary.code)}`);
+    const info = presentation!;
+    if (!info.frames.length || weatherFrameIndex >= info.frames.length) weatherFrameIndex = 0;
+    const frame = info.frames[weatherFrameIndex];
+    weatherChip.dataset.frame = String(weatherFrameIndex);
     weatherChip.append(
-      el('span', { class: 'weather-icon' }, alert ? '⚠' : weatherIcon(current.summary.code)),
-      el('span', { class: 'weather-temp' }, shownTemp != null ? `${shownTemp}°` : ''),
-      el('span', { class: 'weather-condition' }, condition)
+      el('span', { class: 'weather-icon', 'aria-hidden': 'true' }, weatherState.fetching ? '…' : frame.icon),
+      el('span', { class: 'weather-condition', 'aria-hidden': 'true' }, frame.title)
     );
-    const detail = `${condition}${shownTemp != null ? ` ${shownTemp}°${get('units') === 'imperial' ? 'F' : 'C'}` : ''}\n${current.source}\n${t('weather.updated', { time: weatherTime(current.fetchedAt) })}`;
+    const detail = [
+      `${frame.title} · ${frame.detail}`,
+      ...info.metrics.map((metric) => `${metric.label}: ${metric.value}`),
+      current.source,
+      t('weather.updated', { time: weatherTime(current.fetchedAt) }),
+      t('weather.rotationHint')
+    ].join('\n');
     weatherChip.title = detail;
     weatherChip.setAttribute('aria-label', detail);
-    if (alert) {
+    if (info.alert) {
       weatherChip.setAttribute('role', 'alert');
       weatherChip.setAttribute('aria-live', 'assertive');
     } else {
       weatherChip.removeAttribute('role');
-      weatherChip.setAttribute('aria-live', 'polite');
+      weatherChip.removeAttribute('aria-live');
     }
+    syncWeatherRotation();
   }
 
   function openWeatherSheet() {
@@ -151,6 +176,8 @@ export function createShell(root) {
     const ranking = el('div', { class: 'small muted' });
     const error = el('div', { class: 'small weather-error' });
     const alert = el('div', { class: 'weather-detail-alert' });
+    const metrics = el('div', { class: 'weather-metric-section' });
+    const nowcast = el('div', { class: 'weather-nowcast' });
     const refreshBtn = el('button', { class: 'btn secondary' }, t('weather.refresh'));
     const fill = () => {
       const current = weatherState.current;
@@ -163,11 +190,40 @@ export function createShell(root) {
         : t('weather.noProbe');
       error.textContent = weatherState.error ? weatherErrorLabel(weatherState.error) : '';
       error.hidden = !weatherState.error;
-      const currentAlert = get('weatherAlertEnabled') && current ? primaryWeatherAlert(current.alerts) : null;
-      alert.hidden = !currentAlert;
-      if (currentAlert) {
-        alert.className = `weather-detail-alert ${currentAlert.level}`;
-        alert.textContent = `${weatherAlertLabel(currentAlert)}${currentAlert.message ? ` · ${currentAlert.message}` : ''}`;
+      const presentation = current ? buildWeatherPresentation(current, get('units'), get('weatherAlertEnabled')) : null;
+      const alerts = presentation?.alerts || [];
+      alert.hidden = !alerts.length;
+      alert.className = `weather-detail-alert${presentation?.alert ? ` ${presentation.alert.level}` : ''}`;
+      alert.replaceChildren(...alerts.map((item) => el('div', {
+        class: `weather-alert-item ${item.level}`
+      }, `${weatherAlertLabel(item)}${item.message ? ` · ${item.message}` : ''}`)));
+      metrics.replaceChildren();
+      if (presentation) {
+        metrics.append(el('h4', {}, t('weather.metricDetails')));
+        const grid = el('div', { class: 'weather-metric-grid' });
+        for (const metric of presentation.metrics) {
+          grid.append(el('div', { class: 'weather-metric' },
+            el('span', {}, metric.label), el('strong', {}, metric.value)));
+        }
+        metrics.append(grid);
+      }
+      nowcast.replaceChildren();
+      nowcast.hidden = !presentation?.hours.length;
+      if (presentation?.hours.length) {
+        nowcast.append(el('h4', {}, t('weather.nextHours')));
+        const list = el('div', { class: 'weather-hour-list' });
+        for (const hour of presentation.hours) {
+          const rain = hour.rain == null ? '—' : `${Math.round(hour.rain)}%`;
+          const gust = hour.gust == null ? '—' : get('units') === 'imperial'
+            ? `${Math.round(hour.gust * 0.621371)} mph`
+            : `${Math.round(hour.gust)} km/h`;
+          list.append(el('div', { class: 'weather-hour' },
+            el('strong', {}, `${weatherHourLabel(hour.time!, current!.timezone)} · ${weatherTemperature(hour.temp, get('units'))}`),
+            el('span', {}, `${t('weather.feelsLike')} ${weatherTemperature(hour.apparent, get('units'))}`),
+            el('span', {}, `${t('weather.rainProbability')} ${rain}`),
+            el('span', {}, `${t('weather.gust')} ${gust}`)));
+        }
+        nowcast.append(list);
       }
       refreshBtn.disabled = weatherState.fetching;
       refreshBtn.textContent = t(weatherState.fetching ? 'weather.fetching' : 'weather.refresh');
@@ -182,7 +238,8 @@ export function createShell(root) {
       title: t('weather.title'),
       body: el('div', { class: 'weather-details' },
         el('div', { class: 'weather-privacy' }, t('weather.privacy')),
-        source, updated, latency, ranking, alert, error,
+        source, updated, latency, ranking, alert, metrics, nowcast, error,
+        el('div', { class: 'small faint' }, t('weather.rotationHint')),
         el('div', { class: 'small muted' }, t('weather.notOfficial')),
         el('div', { class: 'small faint' }, t('weather.attribution')),
         el('div', { class: 'row gap', style: { marginTop: '12px' } },
@@ -195,6 +252,12 @@ export function createShell(root) {
   }
 
   weatherChip.onclick = openWeatherSheet;
+  weatherChip.addEventListener('pointerenter', () => { weatherHovered = true; syncWeatherRotation(); });
+  weatherChip.addEventListener('pointerleave', () => { weatherHovered = false; syncWeatherRotation(); });
+  weatherChip.addEventListener('focus', () => { weatherFocused = true; syncWeatherRotation(); });
+  weatherChip.addEventListener('blur', () => { weatherFocused = false; syncWeatherRotation(); });
+  reducedWeatherMotion?.addEventListener?.('change', syncWeatherRotation);
+  document.addEventListener('visibilitychange', syncWeatherRotation);
   on('weather:changed', renderWeatherChip);
   on('weather:alert', ({ alert: currentAlert }) => {
     renderWeatherChip();

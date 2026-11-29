@@ -9,8 +9,7 @@ import { requestWakeLock, releaseWakeLock } from '../core/wakelock';
 import { setThemeColorOverride, setThemeModeOverride } from '../core/theme';
 import { regionState } from '../core/region';
 import { updateWeatherLocation, refreshWeather, weatherState } from '../core/weatherService';
-import { primaryWeatherAlert } from '../core/weatherLive';
-import { weatherIcon, weatherCodeKey } from '../core/weather';
+import { buildWeatherPresentation, WEATHER_ROTATE_MS } from './weatherPresentation';
 import { availableBasemaps } from '../core/providers';
 import { fmtDistance, fmtDuration, fmtSpeed, fmtPace, fmtAltitude, signalLevel, haversine, bearing } from '../core/geo';
 import { estimateCalories } from '../core/calories';
@@ -1679,41 +1678,57 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     );
   }
 
-  function renderOledWeather() {
+  let oledWeatherFrame = 0;
+  let oledWeatherRotation: number | null = null;
+  const reducedOledWeatherMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+
+  function syncOledWeatherRotation() {
+    if (oledWeatherRotation != null) {
+      window.clearInterval(oledWeatherRotation);
+      oledWeatherRotation = null;
+    }
     const current = weatherState.current;
+    if (!psActive || !get('weatherEnabled') || !current || document.hidden || reducedOledWeatherMotion?.matches) return;
+    const presentation = buildWeatherPresentation(current, get('units'), get('weatherAlertEnabled'));
+    if (presentation.alert || presentation.frames.length < 2) return;
+    oledWeatherRotation = window.setInterval(() => {
+      oledWeatherFrame = (oledWeatherFrame + 1) % presentation.frames.length;
+      renderOledWeather(false);
+    }, WEATHER_ROTATE_MS);
+  }
+
+  function renderOledWeather(resetFrame = true) {
+    const current = weatherState.current;
+    if (resetFrame) oledWeatherFrame = 0;
     if (!psActive || !get('weatherEnabled') || !current) {
       psWeather.hidden = true;
+      syncOledWeatherRotation();
       return;
     }
-    const alert = get('weatherAlertEnabled') ? primaryWeatherAlert(current.alerts) : null;
+    const presentation = buildWeatherPresentation(current, get('units'), get('weatherAlertEnabled'));
+    const alert = presentation.alert;
+    if (!presentation.frames.length || oledWeatherFrame >= presentation.frames.length) oledWeatherFrame = 0;
+    const frame = presentation.frames[oledWeatherFrame];
     psWeather.hidden = false;
     psWeather.className = `od-weather${alert ? ` alert ${alert.level}` : ''}`;
     psWeather.innerHTML = '';
-    if (alert) {
-      const label = `${t(`weather.levels.${alert.level}`)} · ${t(`weather.alerts.${alert.kind}`)}${alert.forecast ? ` · ${t('weather.forecast')}` : ''}`;
-      const detail = alert.message || `${alert.official ? t('weather.official') : t('weather.risk')} · ${current.source}`;
-      psWeather.append(
-        el('span', { class: 'od-weather-icon' }, '⚠'),
-        el('div', { class: 'od-weather-copy' }, el('strong', {}, label), el('small', {}, detail))
-      );
-      psWeather.setAttribute('role', 'alert');
-      psWeather.setAttribute('aria-live', 'assertive');
-    } else {
-      const temp = current.summary.temp;
-      const shownTemp = temp != null ? Math.round(get('units') === 'imperial' ? temp * 9 / 5 + 32 : temp) : null;
-      const condition = current.summary.condition?.trim() || t(`story.codes.${weatherCodeKey(current.summary.code)}`);
-      psWeather.append(
-        el('span', { class: 'od-weather-icon' }, weatherIcon(current.summary.code)),
-        el('div', { class: 'od-weather-copy' },
-          el('strong', {}, `${condition}${shownTemp != null ? ` · ${shownTemp}°` : ''}`),
-          el('small', {}, `${current.source} · ${t(current.cached ? 'weather.cached' : 'weather.updated', { time: new Date(current.fetchedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) })}`))
-      );
-      psWeather.setAttribute('role', 'status');
-      psWeather.setAttribute('aria-live', 'polite');
-    }
+    psWeather.append(
+      el('span', { class: 'od-weather-icon', 'aria-hidden': 'true' }, frame.icon),
+      el('div', { class: 'od-weather-copy' },
+        el('strong', { 'aria-hidden': 'true' }, frame.title),
+        el('small', { 'aria-hidden': 'true' }, frame.detail))
+    );
+    const detail = [`${frame.title} · ${frame.detail}`, ...presentation.metrics.map((metric) => `${metric.label}: ${metric.value}`)].join('\n');
+    psWeather.title = detail;
+    psWeather.setAttribute('aria-label', detail);
+    psWeather.setAttribute('role', alert ? 'alert' : 'status');
+    psWeather.setAttribute('aria-live', alert ? 'assertive' : 'off');
+    syncOledWeatherRotation();
   }
   on('weather:changed', renderOledWeather);
   on('weather:alert', renderOledWeather);
+  reducedOledWeatherMotion?.addEventListener?.('change', syncOledWeatherRotation);
+  document.addEventListener('visibilitychange', syncOledWeatherRotation);
 
   const unlockRing = psBottom.querySelector('.ps-unlock') as HTMLElement;
   const unlockFg = psBottom.querySelector('.ps-unlock .fgc') as SVGCircleElement;
@@ -2161,6 +2176,9 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
       document.removeEventListener('pointerup', releaseUnlockGuard, true);
       document.removeEventListener('pointercancel', releaseUnlockGuard, true);
       clearTimeout(unlockReleaseTimer);
+      if (oledWeatherRotation != null) window.clearInterval(oledWeatherRotation);
+      reducedOledWeatherMotion?.removeEventListener?.('change', syncOledWeatherRotation);
+      document.removeEventListener('visibilitychange', syncOledWeatherRotation);
       offBroadcast();
       if (resultSheet) {
         resultSheet.closed = true;

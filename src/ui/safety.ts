@@ -117,7 +117,7 @@ function channelName(settings: SafetySettings, channel: string): string {
 
 function channelNames(settings: SafetySettings): string[] {
   const names: string[] = [];
-  if (settings.emergencyEmails.length) names.push(channelName(settings, 'email'));
+  if (settings.emailEnabled && settings.emergencyEmails.length) names.push(channelName(settings, 'email'));
   if (settings.emergencyPhone) names.push(t('safety.sms'));
   for (const webhook of settings.webhooks.filter((item) => item.enabled
     && (item.platform === 'telegram' || item.url.trim()))) {

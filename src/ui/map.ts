@@ -198,6 +198,7 @@ export class TrackMap {
     }
     this._updateMarkerScale();
     this.map.on('zoom', () => this._updateMarkerScale());
+    this.map.on('zoomend', () => this._redrawTrackForZoom());
     this.map.on('load', () => {
       this._addTrackLayers();
       this.redraw();
@@ -595,6 +596,10 @@ export class TrackMap {
         geometry: { type: 'LineString', coordinates: this._displayCoords(part.points) }
       }));
     this.map?.getSource('split-highlight')?.setData({ type: 'FeatureCollection', features });
+  }
+
+  _redrawTrackForZoom() {
+    if (!this.liveMode && this.segments.length) this.redraw();
   }
 
   redraw() {

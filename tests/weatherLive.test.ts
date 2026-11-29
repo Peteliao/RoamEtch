@@ -16,13 +16,15 @@ function openMeteoPayload(overrides: any = {}) {
   return {
     timezone: 'Asia/Shanghai',
     current: {
-      time, temperature_2m: 22, weather_code: 1, precipitation: 0,
-      wind_speed_10m: 8, wind_gusts_10m: 14, uv_index: 3
+      time, temperature_2m: 22, weather_code: 1, precipitation: 0, interval: 900,
+      wind_speed_10m: 8, wind_gusts_10m: 14, uv_index: 3,
+      apparent_temperature: 20, visibility: 12000
     },
     hourly: {
       time: [time], temperature_2m: [22], weather_code: [1],
       precipitation: [0], precipitation_probability: [10],
-      wind_speed_10m: [8], wind_gusts_10m: [14]
+      wind_speed_10m: [8], wind_gusts_10m: [14],
+      apparent_temperature: [20], visibility: [12000], uv_index: [3]
     },
     ...overrides
   };
@@ -33,7 +35,8 @@ function sample(time = Date.now(), overrides: Partial<RecordedWeather> = {}): Re
     time, lat: 30, lon: 120, source: 'Open-Meteo', providerId: 'open-meteo',
     summary: {
       temp: 22, code: 1, condition: null, rain: 10, wind: 8, gust: 14,
-      precipitation: 0, uv: 3, hour: 12, sample: '', missing: []
+      precipitation: 0, uv: 3, hour: 12, sample: '', missing: [],
+      apparent: 20, visibility: 12000, precipitationIntensity: 0
     },
     alerts: [],
     ...overrides
@@ -60,12 +63,53 @@ describe('live weather providers', () => {
     expect(result.data.summary.temp).toBe(22);
     expect(result.data.summary.rain).toBe(10);
     expect(result.data.summary.gust).toBe(14);
+    expect(result.data.summary.apparent).toBe(20);
+    expect(result.data.summary.visibility).toBe(12000);
+    expect(result.data.summary.precipitationIntensity).toBe(0);
     expect(result.data.latencyMs).toBeGreaterThan(0);
     const url = String(fetchMock.mock.calls[0][0]);
     const params = new URL(url).searchParams;
     expect(params.get('current')).toContain('uv_index');
     expect(params.get('current')).not.toContain('precipitation_probability');
-    expect(params.get('hourly')).toContain('precipitation_probability');
+    expect(params.get('current')).toContain('apparent_temperature');
+    expect(params.get('current')).toContain('visibility');
+    expect(params.get('hourly')).toContain('apparent_temperature');
+    expect(params.get('hourly')).toContain('visibility');
+    expect(params.get('hourly')).toContain('uv_index');
+  });
+
+  it('uses the current hour probability, interval rain rate, provider timezone and next three hours', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-29T01:15:00Z'));
+    const fetchMock = vi.fn(async (_input: any, _init?: any) => response({
+      utc_offset_seconds: 28800,
+      timezone: 'Asia/Shanghai',
+      current: {
+        time: '2026-11-29T09:00', interval: 900, temperature_2m: 18, weather_code: 61,
+        precipitation: 2.5, wind_speed_10m: 9, wind_gusts_10m: 18,
+        apparent_temperature: 16, visibility: 15000, uv_index: 2
+      },
+      hourly: {
+        time: ['2026-11-29T08:00', '2026-11-29T09:00', '2026-11-29T10:00', '2026-11-29T11:00', '2026-11-29T12:00'],
+        temperature_2m: [17, 18, 19, 20, 21], weather_code: [3, 61, 61, 3, 0],
+        precipitation: [0, 2, 1, 0, 0], precipitation_probability: [70, 10, 80, 90, 40],
+        wind_speed_10m: [8, 9, 10, 11, 12], wind_gusts_10m: [14, 18, 20, 22, 24],
+        apparent_temperature: [15, 16, 17, 18, 19], visibility: [9000, 15000, 16000, 18000, 20000],
+        uv_index: [1, 2, 3, 4, 5]
+      }
+    }));
+    const result = await fetchCurrentWeather(30, 120, {
+      fetchImpl: fetchMock as unknown as typeof fetch, cache: false, force: true, mode: 'global'
+    });
+    expect(result.data.sampledAt).toBe(Date.parse('2026-11-29T01:00:00Z'));
+    expect(result.data.summary.rain).toBe(10);
+    expect(result.data.summary.precipitationIntensity).toBe(10);
+    expect(result.data.summary.hours?.map((hour) => hour.time)).toEqual([
+      Date.parse('2026-11-29T02:00:00Z'),
+      Date.parse('2026-11-29T03:00:00Z'),
+      Date.parse('2026-11-29T04:00:00Z')
+    ]);
+    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('forecast_hours')).toBe('6');
   });
 
   it('selects the nearest CMA hourly sample without requesting unsupported current fields', async () => {
@@ -75,7 +119,9 @@ describe('live weather providers', () => {
       timezone: 'Asia/Shanghai',
       hourly: {
         time: times, temperature_2m: [8, 18], weather_code: [3, 61],
-        precipitation: [0, 2], wind_speed_10m: [4, 9], wind_gusts_10m: [7, 15]
+        precipitation: [0, 2], wind_speed_10m: [4, 9], wind_gusts_10m: [7, 15],
+        precipitation_probability: [20, 70], apparent_temperature: [6, 16],
+        visibility: [9000, 8000], uv_index: [1, null]
       }
     }));
     const fetchImpl = fetchMock as unknown as typeof fetch;
@@ -84,6 +130,11 @@ describe('live weather providers', () => {
     expect(result.data.providerId).toBe('open-meteo-cma');
     expect(result.data.summary.temp).toBe(18);
     expect(result.data.summary.code).toBe(61);
+    expect(result.data.summary.rain).toBe(70);
+    expect(result.data.summary.apparent).toBe(16);
+    expect(result.data.summary.visibility).toBe(8000);
+    expect(result.data.summary.precipitationIntensity).toBe(2);
+    expect(result.data.summary.uv).toBeNull();
     const url = new URL(String(fetchMock.mock.calls[0][0]));
     expect(url.pathname).toBe('/v1/cma');
     expect(url.searchParams.has('current')).toBe(false);
@@ -142,7 +193,7 @@ describe('live weather providers', () => {
         return response({ temperature: 12, weather_code: 2 });
       }
       if (url.includes('/v1/cma')) return response(openMeteoPayload());
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      await new Promise((resolve) => setTimeout(resolve, 10));
       return response(openMeteoPayload());
     }) as unknown as typeof fetch;
 

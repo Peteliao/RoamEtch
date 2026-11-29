@@ -39,6 +39,98 @@ test('finished trip map auto-fits the full track and manual overview restores it
   expect(manual.fill).toBeGreaterThan(0.6);
 });
 
+test('saved track redraw keeps an exact waypoint on the line after overview and zoom changes', async ({ page }) => {
+  let tripId: string | null = null;
+  await blockExternal(page);
+  await openDemo(page);
+  try {
+    tripId = await page.evaluate(async () => {
+      const { createTrip, addSegment, appendPoints, addWaypoint } = await import('/src/core/store.ts');
+      const trip = await createTrip({
+        name: '轨迹节点对齐回归行程', activity: 'hike', status: 'finished', createdAt: Date.now()
+      });
+      const segment = await addSegment(trip.id);
+      const points = Array.from({ length: 401 }, (_, index) => ({
+        lon: 121.4737 + index * 0.0001 + (index % 2 ? 0.00035 : -0.00035),
+        lat: 31.2304 + index * 0.00008 + (index % 2 ? 0.00045 : -0.00045),
+        alt: 20 + index / 100,
+        t: Date.now() + index * 1000
+      }));
+      await appendPoints(segment.id, trip.id, points);
+      const waypointPoint = points[137];
+      await addWaypoint({
+        tripId: trip.id,
+        lon: waypointPoint.lon,
+        lat: waypointPoint.lat,
+        type: 'custom',
+        name: '精确对齐节点'
+      });
+      return trip.id;
+    });
+
+    await gotoTab(page, 'record');
+    await page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.zoomTo(9, { duration: 0 }));
+    await gotoTab(page, 'trips');
+    await page.locator('.trip-detail-back').click();
+    const tripItem = page.locator('.trip-item').filter({ hasText: '轨迹节点对齐回归行程' });
+    await tripItem.click();
+    await page.locator('#trip-detail').getByRole('button', { name: '在地图查看' }).click();
+    await expect(page.locator('.view-trip-bar')).toBeVisible();
+
+    const alignment = () => page.evaluate(async () => {
+      const { toDisplay } = await import('/src/core/coords.ts');
+      const track = window.__lt.shell.getViews().record.getMap();
+      const waypoint = track.waypoints.find((point: any) => point.name === '精确对齐节点');
+      const [lon, lat] = toDisplay(waypoint.lon, waypoint.lat, track.coordSystem);
+      const point = track.map.project([lon, lat]);
+      const source = track.map.getSource('track').serialize();
+      const coordinates = source.data.features.flatMap((feature: any) => feature.geometry?.coordinates || []);
+      let distance = Infinity;
+      for (let index = 1; index < coordinates.length; index++) {
+        const start = track.map.project(coordinates[index - 1]);
+        const end = track.map.project(coordinates[index]);
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const lengthSquared = dx * dx + dy * dy;
+        const amount = lengthSquared
+          ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared))
+          : 0;
+        distance = Math.min(distance, Math.hypot(point.x - start.x - amount * dx, point.y - start.y - amount * dy));
+      }
+      const marker = track.wpMarkers.get(waypoint.id).getLngLat();
+      return {
+        count: coordinates.length,
+        distance,
+        containsExact: coordinates.some((coordinate: any) =>
+          Math.abs(coordinate[0] - lon) < 1e-8 && Math.abs(coordinate[1] - lat) < 1e-8),
+        markerDistance: Math.hypot(marker.lng - lon, marker.lat - lat)
+      };
+    });
+
+    await expect.poll(() => page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.isMoving())).toBe(false);
+    await expect.poll(async () => (await alignment()).distance).toBeLessThanOrEqual(2.5);
+    expect((await alignment()).count).toBeGreaterThan(1);
+    expect((await alignment()).markerDistance).toBeLessThan(1e-8);
+
+    await page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.zoomTo(16, { duration: 0 }));
+    await expect.poll(() => page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.isMoving())).toBe(false);
+    await expect.poll(async () => (await alignment()).count).toBe(401);
+    expect((await alignment()).containsExact).toBe(true);
+    expect((await alignment()).distance).toBeLessThanOrEqual(0.1);
+
+    await page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.zoomTo(9, { duration: 0 }));
+    await expect.poll(() => page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.isMoving())).toBe(false);
+    await expect.poll(async () => (await alignment()).count).toBeLessThan(401);
+    await page.locator('#view-record .iconbtn[title="全览轨迹"]').click();
+    await expect.poll(() => page.evaluate(() => window.__lt.shell.getViews().record.getMap().map.isMoving())).toBe(false);
+    await expect.poll(async () => (await alignment()).distance).toBeLessThanOrEqual(2.5);
+  } finally {
+    if (tripId) await page.evaluate(async (id) => {
+      await window.__lt.store.deleteTrip(id);
+    }, tripId);
+  }
+});
+
 test('editing is limited to a finished trip map view and supports undo redo', async ({ page }) => {
   let tripId: string | null = null;
   await blockExternal(page);

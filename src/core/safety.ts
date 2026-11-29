@@ -3,7 +3,7 @@ import { emit } from './events';
 export const SAFETY_STORAGE_KEY = 'localtrace.safety.v1';
 
 export type WebhookPlatform = 'wecom' | 'feishu' | 'dingtalk' | 'telegram' | 'ntfy' | 'bark' | 'custom';
-export type PreferredNavMap = 'all' | 'amap' | 'google' | 'apple';
+export type PreferredNavMap = 'all' | 'amap' | 'google' | 'apple' | 'baidu';
 export type CheckInKind = 'checkin' | 'sos' | 'test';
 
 export interface WebhookConfig {
@@ -15,6 +15,8 @@ export interface WebhookConfig {
   secret?: string;
   keyword?: string;
   customTemplate?: string;
+  relayProxyUrl?: string;
+  relayToken?: string;
   botToken?: string;
   chatId?: string;
   messageThreadId?: number;
@@ -31,6 +33,7 @@ export interface SafetySettings {
   preferredNavMap: PreferredNavMap;
   relayProxyUrl: string;
   relayToken: string;
+  emailEnabled: boolean;
   emailMode: 'mailto' | 'relay';
   webhooks: WebhookConfig[];
   autoCheckInIntervalMin: 0 | 15 | 30 | 60;
@@ -73,6 +76,7 @@ export function defaultSafetySettings(): SafetySettings {
     preferredNavMap: 'all',
     relayProxyUrl: '',
     relayToken: '',
+    emailEnabled: true,
     emailMode: 'mailto',
     webhooks: [],
     autoCheckInIntervalMin: 0,
@@ -91,6 +95,8 @@ export function createWebhook(platform: WebhookPlatform = 'ntfy'): WebhookConfig
     secret: '',
     keyword: '',
     customTemplate: '',
+    relayProxyUrl: '',
+    relayToken: '',
     ...(platform === 'telegram' ? { botToken: '', chatId: '', sendNativeLocation: true } : {})
   };
 }
@@ -150,6 +156,10 @@ export function normalizeSafetySettings(value: unknown): SafetySettings {
       secret: text(entry.secret, 1024),
       keyword: text(entry.keyword, 120),
       customTemplate: typeof entry.customTemplate === 'string' ? entry.customTemplate.slice(0, 32_768) : '',
+      relayProxyUrl: text(entry.relayProxyUrl, 2048)
+        || (entry.relayProxyUrl === undefined ? text(raw.relayProxyUrl, 2048) : ''),
+      relayToken: text(entry.relayToken, 2048)
+        || (entry.relayToken === undefined ? text(raw.relayToken, 2048) : ''),
       botToken: text(entry.botToken, 128),
       chatId: text(entry.chatId, 64),
       messageThreadId: Number.isInteger(messageThreadId) && messageThreadId > 0 && messageThreadId <= 2_147_483_647
@@ -167,9 +177,10 @@ export function normalizeSafetySettings(value: unknown): SafetySettings {
     senderAlias: text(raw.senderAlias, 80),
     emergencyEmails: normalizeEmails(raw.emergencyEmails),
     emergencyPhone: normalizePhone(text(raw.emergencyPhone, 32)),
-    preferredNavMap: oneOf(raw.preferredNavMap, ['all', 'amap', 'google', 'apple'] as const, 'all'),
+    preferredNavMap: oneOf(raw.preferredNavMap, ['all', 'amap', 'google', 'apple', 'baidu'] as const, 'all'),
     relayProxyUrl: text(raw.relayProxyUrl, 2048),
     relayToken: text(raw.relayToken, 2048),
+    emailEnabled: raw.emailEnabled !== false,
     emailMode: oneOf(raw.emailMode, ['mailto', 'relay'] as const, 'mailto'),
     webhooks,
     autoCheckInIntervalMin: oneOf(raw.autoCheckInIntervalMin, CHECK_IN_INTERVALS, 0),
@@ -200,7 +211,7 @@ export function parseEmails(value: string): string[] {
 }
 
 export function hasDeliveryChannel(settings: SafetySettings): boolean {
-  return settings.emergencyEmails.length > 0 || settings.webhooks.some((webhook) => {
+  return (settings.emailEnabled && settings.emergencyEmails.length > 0) || settings.webhooks.some((webhook) => {
     if (!webhook.enabled) return false;
     return webhook.platform === 'telegram'
       ? Boolean(webhook.botToken?.trim() && webhook.chatId?.trim())
@@ -209,8 +220,36 @@ export function hasDeliveryChannel(settings: SafetySettings): boolean {
 }
 
 export function needsRelay(settings: SafetySettings): boolean {
-  return settings.emailMode === 'relay' || settings.webhooks.some((webhook) =>
-    webhook.enabled && ['wecom', 'feishu', 'dingtalk'].includes(webhook.platform));
+  return (settings.emailEnabled && settings.emailMode === 'relay') || settings.webhooks.some((webhook) =>
+    webhook.enabled && (['wecom', 'feishu', 'dingtalk'].includes(webhook.platform)
+      || Boolean(webhook.relayProxyUrl?.trim())));
+}
+
+export function validateEmailChannel(settings: SafetySettings): string[] {
+  if (!settings.emailEnabled) return [];
+  const errors = settings.emergencyEmails
+    .filter((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    .map(() => 'email');
+  if (settings.emailMode === 'relay' && !/^https:\/\//i.test(settings.relayProxyUrl)) errors.push('relayProxyUrl');
+  return [...new Set(errors)];
+}
+
+export function validateWebhookChannel(webhook: WebhookConfig): string[] {
+  if (!webhook.enabled) return [];
+  if (webhook.platform === 'telegram') {
+    const code = telegramConfigError(webhook);
+    return code ? [code] : [];
+  }
+  const errors: string[] = [];
+  if (!/^https:\/\//i.test(webhook.url)) errors.push('url');
+  const relayRequired = ['wecom', 'feishu', 'dingtalk'].includes(webhook.platform);
+  if ((relayRequired || webhook.relayProxyUrl?.trim()) && !/^https:\/\//i.test(webhook.relayProxyUrl || '')) {
+    errors.push('relayProxyUrl');
+  }
+  if (webhook.platform === 'custom' && webhook.customTemplate?.trim()) {
+    try { JSON.parse(webhook.customTemplate); } catch { errors.push('template'); }
+  }
+  return errors;
 }
 
 export function validateSafetySettings(settings: SafetySettings): string[] {
@@ -219,21 +258,10 @@ export function validateSafetySettings(settings: SafetySettings): string[] {
   if (!settings.disclaimerAccepted) errors.push('disclaimer');
   if (!settings.senderAlias.trim()) errors.push('senderAlias');
   if (!hasDeliveryChannel(settings) && !settings.emergencyPhone) errors.push('channels');
-  for (const email of settings.emergencyEmails) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push(`email:${email}`);
-  }
+  errors.push(...validateEmailChannel(settings));
   if (settings.emergencyPhone && !/^\+?\d{5,20}$/.test(settings.emergencyPhone)) errors.push('emergencyPhone');
-  if ((needsRelay(settings) || settings.relayProxyUrl.trim()) && !/^https:\/\//i.test(settings.relayProxyUrl)) errors.push('relayProxyUrl');
-  for (const webhook of settings.webhooks.filter((item) => item.enabled)) {
-    if (webhook.platform === 'telegram') {
-      const code = telegramConfigError(webhook);
-      if (code) errors.push(`webhook:${webhook.id}:${code}`);
-      continue;
-    }
-    if (!/^https:\/\//i.test(webhook.url)) errors.push(`webhook:${webhook.id}:url`);
-    if (webhook.platform === 'custom' && webhook.customTemplate?.trim()) {
-      try { JSON.parse(webhook.customTemplate); } catch { errors.push(`webhook:${webhook.id}:template`); }
-    }
+  for (const webhook of settings.webhooks) {
+    errors.push(...validateWebhookChannel(webhook).map((code) => `webhook:${webhook.id}:${code}`));
   }
-  return errors;
+  return [...new Set(errors)];
 }

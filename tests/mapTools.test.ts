@@ -279,6 +279,43 @@ describe('TrackMap overlay slope painting', () => {
     expect(mocks.fitBounds).toHaveBeenCalledWith([[179.99, 0], [180.01, 0]], expect.any(Object));
   });
 
+  it('refines saved tracks after zoom changes so waypoints stay on the detailed line', async () => {
+    let zoom = 9;
+    const setData = vi.fn();
+    const points = Array.from({ length: 401 }, (_, index) => ({ lat: 30 + index / 1_000_000, lon: 120 + index / 1_000_000 }));
+    const waypoint = points[137];
+    mocks.simplifyAsync.mockImplementation(async (track, tolerance) => tolerance > 100
+      ? track.filter((_, index) => index % 100 === 0 || index === track.length - 1)
+      : track);
+    const trackMap = new TrackMap(document.createElement('div'));
+    (trackMap as any).coordSystem = 'WGS84';
+    (trackMap as any).map = {
+      getZoom: () => zoom,
+      getSource: (id: string) => id === 'track' ? { setData } : null,
+      isStyleLoaded: () => true
+    };
+    vi.spyOn(trackMap as any, '_renderWaypoints').mockImplementation(() => {});
+
+    trackMap.setTrackData([{ id: 'saved', points }], [waypoint]);
+    await vi.waitFor(() => expect(setData).toHaveBeenCalledTimes(1));
+    const coarse = setData.mock.calls[0][0].features[0].geometry.coordinates;
+    const coarseTolerance = mocks.simplifyAsync.mock.calls[0][1] as number;
+    expect(coarse).toHaveLength(5);
+    expect(coarse).not.toContainEqual([waypoint.lon, waypoint.lat]);
+
+    zoom = 16;
+    trackMap._redrawTrackForZoom();
+    await vi.waitFor(() => expect(setData).toHaveBeenCalledTimes(2));
+    const detailed = setData.mock.calls[1][0].features[0].geometry.coordinates;
+    expect(mocks.simplifyAsync.mock.calls[1][1]).toBeLessThan(coarseTolerance);
+    expect(detailed).toHaveLength(points.length);
+    expect(detailed[137]).toEqual([waypoint.lon, waypoint.lat]);
+
+    trackMap.liveMode = true;
+    trackMap._redrawTrackForZoom();
+    expect(mocks.simplifyAsync).toHaveBeenCalledTimes(2);
+  });
+
   it('frames full tracks with uniform padding inside the persistent viewport inset', () => {
     const setPadding = vi.fn();
     const trackMap = new TrackMap({} as any);

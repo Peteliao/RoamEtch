@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { wgs84ToGcj02 } from '../src/core/coords';
 import { gotoTab } from './utils';
 
 const SAFETY_KEY = 'localtrace.safety.v1';
@@ -167,8 +168,11 @@ test('TG settings send a native location and reply with escaped telemetry throug
   const card = await openSafetyCard(page);
   const webhook = card.locator('.safety-webhook');
   await expect(webhook.locator(':scope > summary')).toContainText('TG');
-  await webhook.locator(':scope > summary').click();
-  await expect(webhook.locator('.safety-webhook-fields')).not.toContainText('null');
+  if (!await webhook.evaluate((node) => (node as HTMLDetailsElement).open)) {
+    await webhook.locator(':scope > summary').click();
+  }
+  await expect(webhook).toBeVisible();
+  await expect(webhook.locator('.safety-webhook-fields').first()).not.toContainText('null');
   await expect(webhook.getByLabel('TG Bot Token', { exact: true })).toHaveAttribute('type', 'password');
   await expect(webhook.getByLabel('TG Chat ID', { exact: true })).toHaveValue('-1001234567890');
   await expect(webhook.getByLabel('TG 话题 ID', { exact: true })).toHaveValue('42');
@@ -176,8 +180,8 @@ test('TG settings send a native location and reply with escaped telemetry throug
   await expect(nativeLocation).toBeChecked();
   await expect(webhook).toContainText('私人聊天请先对机器人发送 /start');
 
-  await webhook.getByRole('button', { name: '测试', exact: true }).click();
-  await expect(webhook.locator('.safety-webhook-status')).toHaveText('Webhook 测试发送成功。');
+  await webhook.getByRole('button', { name: '测试 Telegram', exact: true }).click();
+  await expect(webhook.locator('.safety-webhook-status')).toHaveText('Telegram 测试发送成功。');
   expect(requests).toHaveLength(2);
   expect(requests[0].url).toBe(`${TG_API_BASE}/bot${TG_TOKEN}/sendLocation`);
   expect(requests[1].url).toBe(`${TG_API_BASE}/bot${TG_TOKEN}/sendMessage`);
@@ -189,9 +193,16 @@ test('TG settings send a native location and reply with escaped telemetry throug
     horizontal_accuracy: 12
   });
   const buttons = requests[0].body.reply_markup.inline_keyboard.flat();
-  expect(buttons).toHaveLength(3);
-  expect(buttons.find((button: any) => button.text === '高德地图导航（已纠偏）').url).toContain('uri.amap.com');
-  expect(buttons.find((button: any) => button.text === 'Google 地图导航').url).toContain('121.473700');
+  expect(buttons).toHaveLength(4);
+  const [gcjLon, gcjLat] = wgs84ToGcj02(121.4737, 31.2304);
+  const amapButton = buttons.find((button: any) => button.text === '高德地图导航（已纠偏）');
+  const googleButton = buttons.find((button: any) => button.text === 'Google 地图导航（已纠偏）');
+  const baiduButton = buttons.find((button: any) => button.text === '百度地图导航（已纠偏）');
+  expect(new URL(amapButton.url).searchParams.get('coordinate')).toBe('gaode');
+  expect(amapButton.url).toContain('uri.amap.com');
+  expect(new URL(googleButton.url).searchParams.get('query')).toBe(`${gcjLat.toFixed(6)},${gcjLon.toFixed(6)}`);
+  expect(new URL(baiduButton.url).searchParams.get('coord_type')).toBe('gcj02');
+  expect(new URL(baiduButton.url).searchParams.get('location')).toBe(`${gcjLat.toFixed(6)},${gcjLon.toFixed(6)}`);
   expect(requests[1].body).toMatchObject({
     chat_id: '-1001234567890',
     message_thread_id: 42,
@@ -204,8 +215,8 @@ test('TG settings send a native location and reply with escaped telemetry throug
 
   await nativeLocation.locator('..').locator('.slider').click();
   await expect(nativeLocation).not.toBeChecked();
-  await webhook.getByRole('button', { name: '测试', exact: true }).click();
-  await expect(webhook.locator('.safety-webhook-status')).toHaveText('Webhook 测试发送成功。');
+  await webhook.getByRole('button', { name: '测试 Telegram', exact: true }).click();
+  await expect(webhook.locator('.safety-webhook-status')).toHaveText('Telegram 测试发送成功。');
   expect(requests).toHaveLength(3);
   expect(requests[2].url).toBe(`${TG_API_BASE}/bot${TG_TOKEN}/sendMessage`);
   expect(requests[2].body.reply_parameters).toBeUndefined();
@@ -294,6 +305,62 @@ test('webhook tests use the current form, respect cooldown and do not expose cre
   expect(stored.settings).not.toContain('hooks.example.test');
   await expect(webhook.locator('.safety-webhook-status')).not.toContainText(HOOK_URL);
   expect(await card.textContent()).not.toContain('local-secret');
+});
+
+test('email, webhook and Telegram settings save independently without leaking unsaved edits', async ({ page }) => {
+  const webhookUrl = 'https://hooks.example.test/independent';
+  await seedSafety(page, {
+    ...safetySettings,
+    emergencyEmails: ['saved@example.com'],
+    relayProxyUrl: 'https://relay.example.test/email',
+    relayToken: 'email-relay-token',
+    webhooks: [
+      {
+        id: 'independent-webhook', name: 'Independent hook', platform: 'custom', enabled: true,
+        url: webhookUrl, secret: '', keyword: '', customTemplate: '', relayProxyUrl: '', relayToken: ''
+      },
+      {
+        id: 'independent-telegram', name: 'Independent TG', platform: 'telegram', enabled: true,
+        url: TG_API_BASE, secret: '', keyword: '', customTemplate: '', botToken: TG_TOKEN,
+        chatId: '-1001234567890', sendNativeLocation: true,
+        relayProxyUrl: 'https://relay.example.test/telegram', relayToken: 'telegram-relay-token'
+      }
+    ]
+  });
+  const card = await openSafetyCard(page);
+  const emailSection = card.locator('.safety-channel-section');
+  const webhook = card.locator('.safety-webhook-list').first().locator('.safety-webhook');
+  const telegram = card.locator('.safety-webhook-list').last().locator('.safety-webhook');
+  const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}'), SAFETY_KEY);
+
+  await expect(emailSection.getByLabel('紧急联系人邮箱', { exact: true })).toHaveValue('saved@example.com');
+  await expect(webhook.getByLabel('Webhook URL', { exact: true })).toHaveValue(webhookUrl);
+  await expect(telegram.getByLabel('TG Bot Token', { exact: true })).toHaveValue(TG_TOKEN);
+  await expect(telegram.locator('.safety-channel-relay input[type="url"]')).toHaveValue('https://relay.example.test/telegram');
+
+  await emailSection.getByLabel('紧急联系人邮箱', { exact: true }).fill('email-saved@example.com');
+  await webhook.getByLabel('Webhook URL', { exact: true }).fill('https://hooks.example.test/unsaved');
+  await emailSection.getByRole('button', { name: '保存此渠道', exact: true }).click();
+  let value = await stored();
+  expect(value.emergencyEmails).toEqual(['email-saved@example.com']);
+  expect(value.webhooks.find((item: any) => item.id === 'independent-webhook').url).toBe(webhookUrl);
+
+  await emailSection.getByLabel('紧急联系人邮箱', { exact: true }).fill('discarded@example.com');
+  await webhook.getByLabel('Webhook URL', { exact: true }).fill('https://hooks.example.test/saved');
+  await webhook.getByRole('button', { name: '保存此渠道', exact: true }).click();
+  value = await stored();
+  expect(value.emergencyEmails).toEqual(['email-saved@example.com']);
+  expect(value.webhooks.find((item: any) => item.id === 'independent-webhook').url).toBe('https://hooks.example.test/saved');
+  expect(value.webhooks.find((item: any) => item.id === 'independent-telegram').relayProxyUrl).toBe('https://relay.example.test/telegram');
+
+  const emailEnabled = emailSection.getByRole('checkbox', { name: '启用邮件通知', exact: true });
+  await emailEnabled.locator('..').locator('.slider').click();
+  await expect(emailEnabled).not.toBeChecked();
+  await emailSection.getByRole('button', { name: '保存此渠道', exact: true }).click();
+  value = await stored();
+  expect(value.emailEnabled).toBe(false);
+  expect(value.webhooks.find((item: any) => item.id === 'independent-webhook').enabled).toBe(true);
+  expect(value.webhooks.find((item: any) => item.id === 'independent-telegram').enabled).toBe(true);
 });
 
 test('record check-in confirms while a two-second hold sends SOS without changing recording', async ({ page }) => {

@@ -6,7 +6,7 @@ import type {
   SafetySettings,
   WebhookConfig
 } from './safety';
-import { telegramConfigError } from './safety';
+import { telegramConfigError, validateEmailChannel, validateWebhookChannel } from './safety';
 
 export interface NotifierOptions {
   fetchImpl?: typeof fetch;
@@ -51,6 +51,14 @@ function relayBase(url: string): string {
   return url.trim().replace(/\/+$/, '');
 }
 
+function channelSettings(settings: SafetySettings, webhook: WebhookConfig): SafetySettings {
+  return {
+    ...settings,
+    relayProxyUrl: webhook.relayProxyUrl ?? settings.relayProxyUrl,
+    relayToken: webhook.relayToken ?? settings.relayToken
+  };
+}
+
 async function responseInfo(response: Response): Promise<{ detail: string; messageId?: number }> {
   if (!response.ok) return { detail: `http-${response.status}` };
   const contentType = response.headers.get('content-type') || '';
@@ -86,10 +94,10 @@ async function postJson(
 ): Promise<PostJsonResult> {
   let target: URL;
   try { target = new URL(url); } catch {
-    return { channel: url, ok: false, detail: 'invalid-url', fallback: 'copy' };
+    return { channel: 'webhook', ok: false, detail: 'invalid-url', fallback: 'copy' };
   }
   if (target.protocol !== 'https:') {
-    return { channel: url, ok: false, detail: 'https-required', fallback: 'copy' };
+    return { channel: 'webhook', ok: false, detail: 'https-required', fallback: 'copy' };
   }
   const fetcher = options.fetchImpl || fetch;
   const controller = new AbortController();
@@ -303,16 +311,17 @@ async function sendWebhook(
   options: NotifierOptions
 ): Promise<SafetySendResult> {
   const message = buildSafetyMessage(position, settings, kind, language);
-  if (webhook.platform === 'telegram') return sendTelegram(settings, webhook, position, kind, language, options);
+  const deliverySettings = channelSettings(settings, webhook);
+  if (webhook.platform === 'telegram') return sendTelegram(deliverySettings, webhook, position, kind, language, options);
   const relayPlatforms = ['wecom', 'feishu', 'dingtalk'];
-  if (relayPlatforms.includes(webhook.platform) && !/^https:\/\//i.test(settings.relayProxyUrl)) {
+  if (relayPlatforms.includes(webhook.platform) && !/^https:\/\//i.test(deliverySettings.relayProxyUrl)) {
     return { channel: webhook.id, ok: false, detail: 'relay-required', fallback: 'copy' };
   }
   try {
     if (webhook.platform === 'wecom') {
       const payload = { msgtype: 'markdown', markdown: { content: `# ${message.title}\n${message.text}` } };
       return relayPlatforms.includes(webhook.platform)
-        ? relayWebhook(settings, webhook, payload, options)
+        ? relayWebhook(deliverySettings, webhook, payload, options)
         : postJson(webhook.url, payload, {}, options);
     }
     if (webhook.platform === 'feishu') {
@@ -340,7 +349,7 @@ async function sendWebhook(
           ]
         }
       };
-      return relayWebhook(settings, webhook, payload, options);
+      return relayWebhook(deliverySettings, webhook, payload, options);
     }
     if (webhook.platform === 'dingtalk') {
       const timestamp = options.now?.() || Date.now();
@@ -361,9 +370,12 @@ async function sendWebhook(
           btns: message.links.map((link) => ({ title: link.label, actionURL: link.url }))
         }
       };
-      return relayWebhook(settings, { ...webhook, url }, payload, options);
+      return relayWebhook(deliverySettings, { ...webhook, url }, payload, options);
     }
     if (webhook.platform === 'ntfy') {
+      if (!/^https:\/\//i.test(webhook.url)) {
+        return { channel: webhook.id, ok: false, detail: 'https-required', fallback: 'copy' };
+      }
       const fetcher = options.fetchImpl || fetch;
       const controller = new AbortController();
       const externalAbort = () => controller.abort();
@@ -453,7 +465,7 @@ export async function sendSafetyCheckIn(
   if (!options.automated) lastManualSentAt = now;
   const message = buildSafetyMessage(position, settings, kind, language);
   const results: SafetySendResult[] = [];
-  if (settings.emergencyEmails.length) {
+  if (settings.emailEnabled && settings.emergencyEmails.length) {
     if (settings.emailMode === 'mailto') {
       if (options.allowProtocolLaunch === false) {
         if (!options.automated) results.push({ channel: 'email', ok: false, detail: 'user-action-required', fallback: 'mailto' });
@@ -471,7 +483,8 @@ export async function sendSafetyCheckIn(
   }
   const enabled = settings.webhooks.filter((webhook) => webhook.enabled
     && (webhook.platform === 'telegram' || webhook.url.trim()));
-  if (!enabled.length && !settings.emergencyEmails.length) {
+  const emailEnabled = settings.emailEnabled && settings.emergencyEmails.length > 0;
+  if (!enabled.length && !emailEnabled) {
     results.push({ channel: 'copy', ok: false, detail: 'no-channel', fallback: 'copy' });
   }
   results.push(...await Promise.all(enabled.map(async (webhook) => ({
@@ -479,6 +492,30 @@ export async function sendSafetyCheckIn(
     channel: webhook.id
   }))));
   return results;
+}
+
+export async function sendEmailTest(
+  settings: SafetySettings,
+  position: SafetyPosition,
+  language: string,
+  options: NotifierOptions = {}
+): Promise<SafetySendResult> {
+  validPosition(position);
+  const candidate = { ...settings, emailEnabled: true };
+  if (!candidate.emergencyEmails.length) {
+    return { channel: 'email', ok: false, detail: 'email-required', fallback: 'mailto' };
+  }
+  const configError = validateEmailChannel(candidate)[0];
+  if (configError) return { channel: 'email', ok: false, detail: configError, fallback: 'mailto' };
+  if (candidate.emailMode === 'relay') return sendRelayEmail(candidate, position, 'test', language, options);
+  try {
+    (options.openUrl || ((url) => { window.location.href = url; }))(
+      buildMailtoHref(candidate.emergencyEmails, buildSafetyMessage(position, candidate, 'test', language))
+    );
+    return { channel: 'email', ok: true, detail: 'draft-opened' };
+  } catch {
+    return { channel: 'email', ok: false, detail: 'draft-failed', fallback: 'mailto' };
+  }
 }
 
 export async function sendWebhookTest(
@@ -489,11 +526,16 @@ export async function sendWebhookTest(
   options: NotifierOptions = {}
 ): Promise<SafetySendResult> {
   validPosition(position);
-  const result = await sendWebhook(settings, { ...webhook, enabled: true }, position, 'test', language, options);
+  const candidate = { ...webhook, enabled: true };
+  const configError = validateWebhookChannel(candidate)[0];
+  if (configError) return { channel: webhook.id, ok: false, detail: configError, fallback: 'copy' };
+  const result = await sendWebhook(settings, candidate, position, 'test', language, options);
   return { ...result, channel: webhook.id };
 }
 
 export function fallbackHref(settings: SafetySettings, message: SafetyMessage, kind: 'mailto' | 'sms'): string | null {
-  if (kind === 'mailto') return settings.emergencyEmails.length ? buildMailtoHref(settings.emergencyEmails, message) : null;
+  if (kind === 'mailto') return settings.emailEnabled && settings.emergencyEmails.length
+    ? buildMailtoHref(settings.emergencyEmails, message)
+    : null;
   return settings.emergencyPhone ? `sms:${encodeURIComponent(settings.emergencyPhone)}?body=${encodeURIComponent(message.smsText)}` : null;
 }

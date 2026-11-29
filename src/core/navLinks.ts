@@ -1,4 +1,4 @@
-import { wgs84ToGcj02 } from './coords';
+import { isInMainlandChina, wgs84ToGcj02 } from './coords';
 import type { CheckInKind, PreferredNavMap, SafetyPosition, SafetySettings } from './safety';
 
 export interface NavigationLink {
@@ -42,23 +42,47 @@ function formatDuration(durationMs: number, chinese: boolean): string {
 
 export function buildNavigationLinks(position: SafetyPosition, preferred: PreferredNavMap, language: string): NavigationLink[] {
   const chinese = isChinese(language);
-  const [gcjLon, gcjLat] = wgs84ToGcj02(position.lon, position.lat);
-  const name = encodeURIComponent(chinese ? '我的安全位置' : 'My safety location');
+  const china = isInMainlandChina(position.lat, position.lon);
+  const [lon, lat] = china ? wgs84ToGcj02(position.lon, position.lat) : [position.lon, position.lat];
+  const name = chinese ? '我的安全位置' : 'My safety location';
+  const corrected = china ? (chinese ? '（已纠偏）' : ' (China-corrected)') : '';
+  const latLon = `${fixed(lat)},${fixed(lon)}`;
+  const amap = new URLSearchParams({
+    position: `${fixed(lon)},${fixed(lat)}`,
+    name,
+    coordinate: china ? 'gaode' : 'wgs84',
+    callnative: '1'
+  });
+  const google = new URLSearchParams({ api: '1', query: latLon });
+  const apple = new URLSearchParams({ ll: latLon, q: name });
+  const baidu = new URLSearchParams({
+    location: latLon,
+    title: name,
+    content: name,
+    output: 'html',
+    coord_type: china ? 'gcj02' : 'wgs84',
+    src: 'webapp.RoamEtch.app'
+  });
   const all: NavigationLink[] = [
     {
       map: 'amap',
-      label: chinese ? '高德地图导航（已纠偏）' : 'AMap navigation (China-corrected)',
-      url: `https://uri.amap.com/marker?position=${fixed(gcjLon)},${fixed(gcjLat)}&name=${name}&coordinate=gcj02&callnative=1`
+      label: `${chinese ? '高德地图导航' : 'AMap navigation'}${corrected}`,
+      url: `https://uri.amap.com/marker?${amap}`
     },
     {
       map: 'google',
-      label: chinese ? 'Google 地图导航' : 'Google Maps navigation',
-      url: `https://www.google.com/maps/search/?api=1&query=${fixed(position.lat)},${fixed(position.lon)}`
+      label: `${chinese ? 'Google 地图导航' : 'Google Maps navigation'}${corrected}`,
+      url: `https://www.google.com/maps/search/?${google}`
     },
     {
       map: 'apple',
-      label: chinese ? 'Apple 地图查看' : 'Apple Maps view',
-      url: `https://maps.apple.com/?ll=${fixed(position.lat)},${fixed(position.lon)}&q=${name}`
+      label: `${chinese ? 'Apple 地图查看' : 'Apple Maps view'}${corrected}`,
+      url: `https://maps.apple.com/?${apple}`
+    },
+    {
+      map: 'baidu',
+      label: `${chinese ? '百度地图导航' : 'Baidu Maps navigation'}${corrected}`,
+      url: `https://api.map.baidu.com/marker?${baidu}`
     }
   ];
   return preferred === 'all' ? all : all.filter((link) => link.map === preferred);

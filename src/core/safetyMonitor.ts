@@ -39,7 +39,7 @@ function fresh(position: SafetyPosition | null, now: number): position is Safety
 }
 
 function autoCapable(settings: SafetySettings): boolean {
-  return (settings.emailMode === 'relay' && settings.emergencyEmails.length > 0)
+  return (settings.emailEnabled && settings.emailMode === 'relay' && settings.emergencyEmails.length > 0)
     || settings.webhooks.some((webhook) => {
       if (!webhook.enabled) return false;
       return webhook.platform === 'telegram'

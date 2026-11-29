@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   acceptSafetyDisclaimer: vi.fn(),
   locateForSafety: vi.fn(),
   sendSafetyNow: vi.fn(),
+  sendEmailTest: vi.fn(),
   sendWebhookTest: vi.fn(),
   toast: vi.fn()
 }));
@@ -13,7 +14,7 @@ vi.mock('../src/core/i18n', () => ({
   t: (key: string) => key,
   currentLang: () => 'en'
 }));
-vi.mock('../src/core/notifier', () => ({ sendWebhookTest: mocks.sendWebhookTest }));
+vi.mock('../src/core/notifier', () => ({ sendEmailTest: mocks.sendEmailTest, sendWebhookTest: mocks.sendWebhookTest }));
 vi.mock('../src/ui/safety', () => ({
   acceptSafetyDisclaimer: mocks.acceptSafetyDisclaimer,
   locateForSafety: mocks.locateForSafety,
@@ -37,18 +38,28 @@ function mount() {
   return card;
 }
 
-function field(label: string): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement {
-  const node = [...document.querySelectorAll<HTMLLabelElement>('label')]
+function fieldIn(root: ParentNode, label: string): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement {
+  const node = [...root.querySelectorAll<HTMLLabelElement>('label')]
     .find((item) => item.textContent === label);
   if (!node?.htmlFor) throw new Error(`missing field: ${label}`);
-  return document.getElementById(node.htmlFor) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  const input = root.querySelector<HTMLElement>(`#${node.htmlFor}`);
+  if (!input) throw new Error(`missing input: ${label}`);
+  return input as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 }
 
-function button(label: string): HTMLButtonElement {
-  const node = [...document.querySelectorAll<HTMLButtonElement>('button')]
+function field(label: string): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement {
+  return fieldIn(document, label);
+}
+
+function buttonIn(root: ParentNode, label: string): HTMLButtonElement {
+  const node = [...root.querySelectorAll<HTMLButtonElement>('button')]
     .find((item) => item.textContent?.trim() === label);
   if (!node) throw new Error(`missing button: ${label}`);
   return node;
+}
+
+function button(label: string): HTMLButtonElement {
+  return buttonIn(document, label);
 }
 
 function fillRequired() {
@@ -66,6 +77,7 @@ beforeEach(() => {
     disclaimerAcceptedAt: Date.now()
   }));
   mocks.locateForSafety.mockResolvedValue({ lat: 30, lon: 120, timestamp: Date.now() });
+  mocks.sendEmailTest.mockResolvedValue({ channel: 'email', ok: true, detail: 'draft-opened' });
   mocks.sendWebhookTest.mockResolvedValue({ channel: 'local-id', ok: true, detail: 'ok' });
   mocks.sendSafetyNow.mockResolvedValue(undefined);
 });
@@ -132,51 +144,114 @@ describe('safety settings card', () => {
     expect(loadSafetySettings().enabled).toBe(false);
   });
 
+  it('shows relay guidance for a channel-specific relay validation error', () => {
+    saveSafetySettings({
+      ...defaultSafetySettings(), enabled: true, disclaimerAccepted: true,
+      senderAlias: 'Alex', emergencyEmails: ['family@example.com']
+    });
+    mount();
+    const platform = document.querySelector<HTMLSelectElement>('select[aria-label="safety.addWebhook"]')!;
+    platform.value = 'feishu';
+    button('safety.addWebhook').click();
+    const webhook = document.querySelector<HTMLElement>('.safety-webhook')!;
+    (fieldIn(webhook, 'safety.webhookUrl') as HTMLInputElement).value = 'https://open.feishu.cn/open-apis/bot/v2/hook/test';
+    fieldIn(webhook, 'safety.webhookUrl').dispatchEvent(new Event('input'));
+    button('safety.save').click();
+
+    expect(document.querySelector('.safety-validation')?.textContent).toContain('safety.errRelay');
+    expect(document.querySelector('.safety-validation')?.textContent).not.toContain('safety.failed');
+  });
+
   it('adds, tests and removes a webhook without exposing its URL in status text', async () => {
     saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
     mount();
+    const platform = document.querySelector<HTMLSelectElement>('select[aria-label="safety.addWebhook"]')!;
+    platform.value = 'feishu';
     button('safety.addWebhook').click();
-    const platform = field('safety.webhookPlatform') as HTMLSelectElement;
-    platform.value = 'custom';
-    platform.dispatchEvent(new Event('change'));
-    (field('safety.webhookUrl') as HTMLInputElement).value = 'https://hooks.example.com/secret-token';
-    (field('safety.relayProxyUrl') as HTMLInputElement).value = 'https://relay.example.com';
-    field('safety.webhookUrl').dispatchEvent(new Event('input'));
-    field('safety.relayProxyUrl').dispatchEvent(new Event('input'));
-    button('safety.webhookTest').click();
+    const webhook = document.querySelector<HTMLElement>('.safety-webhook')!;
+    (fieldIn(webhook, 'safety.webhookUrl') as HTMLInputElement).value = 'https://hooks.example.com/secret-token';
+    (fieldIn(webhook, 'safety.relayProxyUrl') as HTMLInputElement).value = 'https://relay.example.com';
+    fieldIn(webhook, 'safety.webhookUrl').dispatchEvent(new Event('input'));
+    fieldIn(webhook, 'safety.relayProxyUrl').dispatchEvent(new Event('input'));
+    buttonIn(webhook, 'safety.webhookTest').click();
 
     await vi.waitFor(() => expect(mocks.sendWebhookTest).toHaveBeenCalledTimes(1));
-    expect(mocks.sendWebhookTest.mock.calls[0][0].relayProxyUrl).toBe('https://relay.example.com');
+    expect(mocks.sendWebhookTest.mock.calls[0][0].relayProxyUrl).toBe('');
     expect(mocks.sendWebhookTest.mock.calls[0][1].url).toContain('secret-token');
-    expect(document.querySelector('.safety-webhook-status')?.textContent).toBe('safety.webhookTestOk');
+    expect(mocks.sendWebhookTest.mock.calls[0][1].relayProxyUrl).toBe('https://relay.example.com');
+    expect(webhook.querySelector('.safety-webhook-status')?.textContent).toBe('safety.webhookTestOk');
     expect(document.body.textContent).not.toContain('secret-token');
 
-    button('safety.removeWebhook').click();
+    buttonIn(webhook, 'safety.removeWebhook').click();
     expect(document.querySelector('.safety-webhook')).toBeNull();
+  });
+
+  it('saves each webhook independently without persisting sibling or email edits', () => {
+    saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
+    mount();
+    button('safety.addWebhook').click();
+    button('safety.addWebhook').click();
+    const webhooks = [...document.querySelectorAll<HTMLElement>('.safety-webhook')];
+    (field('safety.emergencyEmails') as HTMLTextAreaElement).value = 'unsaved@example.com';
+    (fieldIn(webhooks[0], 'safety.webhookUrl') as HTMLInputElement).value = 'https://hooks.example.test/first';
+    fieldIn(webhooks[0], 'safety.webhookUrl').dispatchEvent(new Event('input'));
+    (fieldIn(webhooks[1], 'safety.webhookUrl') as HTMLInputElement).value = 'https://hooks.example.test/second';
+    fieldIn(webhooks[1], 'safety.webhookUrl').dispatchEvent(new Event('input'));
+    buttonIn(webhooks[0], 'safety.channelSave').click();
+
+    expect(loadSafetySettings().emergencyEmails).toEqual([]);
+    expect(loadSafetySettings().webhooks).toHaveLength(1);
+    expect(loadSafetySettings().webhooks[0].url).toBe('https://hooks.example.test/first');
+    expect(webhooks[0].querySelector('.safety-webhook-status')?.textContent).toBe('safety.channelSaved');
+
+    buttonIn(webhooks[1], 'safety.channelSave').click();
+    expect(loadSafetySettings().webhooks).toHaveLength(2);
+    expect(loadSafetySettings().webhooks[1].url).toBe('https://hooks.example.test/second');
+    expect(loadSafetySettings().emergencyEmails).toEqual([]);
+  });
+
+  it('tests and saves the email channel independently', async () => {
+    saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
+    mount();
+    (field('safety.emergencyEmails') as HTMLTextAreaElement).value = 'family@example.com';
+    (field('safety.relayProxyUrl') as HTMLInputElement).value = 'https://email-relay.example.com';
+    button('safety.emailTest').click();
+    await vi.waitFor(() => expect(mocks.sendEmailTest).toHaveBeenCalledTimes(1));
+    expect(mocks.sendEmailTest.mock.calls[0][0]).toMatchObject({
+      emailEnabled: true,
+      emergencyEmails: ['family@example.com'],
+      relayProxyUrl: 'https://email-relay.example.com'
+    });
+    button('safety.channelSave').click();
+    expect(loadSafetySettings()).toMatchObject({
+      emailEnabled: true,
+      emergencyEmails: ['family@example.com'],
+      relayProxyUrl: 'https://email-relay.example.com',
+      webhooks: []
+    });
+    expect(document.querySelector('.safety-channel-section .safety-webhook-status')?.textContent).toBe('safety.channelSaved');
   });
 
   it('configures and persists TG credentials, topic and native location without displaying the token', async () => {
     saveSafetySettings({ ...defaultSafetySettings(), disclaimerAccepted: true });
     mount();
-    button('safety.addWebhook').click();
-    const platform = field('safety.webhookPlatform') as HTMLSelectElement;
-    platform.value = 'telegram';
-    platform.dispatchEvent(new Event('change'));
+    button('safety.addTelegram').click();
+    const telegram = document.querySelector<HTMLElement>('.safety-telegram')!;
 
-    expect(field('safety.webhookName')).toHaveProperty('value', 'TG');
-    (field('safety.tgApiBase') as HTMLInputElement).value = 'https://tg-proxy.example.com';
-    (field('safety.tgBotToken') as HTMLInputElement).value = '123456:abcdefghijklmnopqrstuvwxyz123456';
-    (field('safety.tgChatId') as HTMLInputElement).value = '-1001234567890';
-    (field('safety.tgMessageThreadId') as HTMLInputElement).value = '42';
+    expect(fieldIn(telegram, 'safety.webhookName')).toHaveProperty('value', 'TG');
+    (fieldIn(telegram, 'safety.tgApiBase') as HTMLInputElement).value = 'https://tg-proxy.example.com';
+    (fieldIn(telegram, 'safety.tgBotToken') as HTMLInputElement).value = '123456:abcdefghijklmnopqrstuvwxyz123456';
+    (fieldIn(telegram, 'safety.tgChatId') as HTMLInputElement).value = '-1001234567890';
+    (fieldIn(telegram, 'safety.tgMessageThreadId') as HTMLInputElement).value = '42';
     for (const label of ['safety.tgApiBase', 'safety.tgBotToken', 'safety.tgChatId', 'safety.tgMessageThreadId']) {
-      field(label).dispatchEvent(new Event('input'));
+      fieldIn(telegram, label).dispatchEvent(new Event('input'));
     }
-    const nativeLocation = document.querySelector<HTMLInputElement>('input[aria-label="safety.tgNativeLocation"]')!;
+    const nativeLocation = telegram.querySelector<HTMLInputElement>('input[aria-label="safety.tgNativeLocation"]')!;
     expect(nativeLocation.checked).toBe(true);
     nativeLocation.checked = false;
     nativeLocation.dispatchEvent(new Event('change'));
-    expect(document.body.textContent).toContain('safety.tgSetupHint');
-    button('safety.save').click();
+    expect(telegram.textContent).toContain('safety.tgSetupHint');
+    buttonIn(telegram, 'safety.channelSave').click();
 
     expect(loadSafetySettings().webhooks[0]).toMatchObject({
       name: 'TG',
@@ -188,9 +263,10 @@ describe('safety settings card', () => {
       sendNativeLocation: false
     });
     expect(document.body.textContent).not.toContain('abcdefghijklmnopqrstuvwxyz123456');
-    button('safety.webhookTest').click();
+    buttonIn(telegram, 'safety.telegramTest').click();
     await vi.waitFor(() => expect(mocks.sendWebhookTest).toHaveBeenCalledTimes(1));
     expect(mocks.sendWebhookTest.mock.calls[0][1]).toMatchObject({ chatId: '-1001234567890', messageThreadId: 42 });
+    expect(telegram.querySelector('.safety-webhook-status')?.textContent).toBe('safety.telegramTestOk');
   });
 
   it('persists current fields before sending a check-in test', async () => {

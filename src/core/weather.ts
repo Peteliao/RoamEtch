@@ -3,7 +3,7 @@
 // disclose both instead of implying offline weather.
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const ARCHIVE = 'https://archive-api.open-meteo.com/v1/archive';
-const FIELDS = 'temperature_2m,weather_code,precipitation_probability,wind_speed_10m,uv_index';
+const FIELDS = 'temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,apparent_temperature,visibility,uv_index';
 const FORECAST_DAYS = 92;
 const CACHE_PREFIX = 'lt.weather.v1.';
 const FETCH_TIMEOUT = 8000;
@@ -12,11 +12,16 @@ export const WEATHER_SOURCE = 'Open-Meteo';
 
 export type WeatherHour = {
   h: number;
+  time?: number;
   temp: number | null;
   code: number | null;
   rain: number | null;
   wind: number | null;
   uv: number | null;
+  gust?: number | null;
+  precipitation?: number | null;
+  apparent?: number | null;
+  visibility?: number | null;
 };
 
 export type WeatherDay = {
@@ -36,7 +41,11 @@ export type WeatherSummary = {
   wind: number | null;
   gust?: number | null;
   precipitation?: number | null;
+  precipitationIntensity?: number | null;
+  apparent?: number | null;
+  visibility?: number | null;
   uv: number | null;
+  hours?: WeatherHour[];
   hour: number;
   sample: string;
   missing: Array<'rain' | 'uv'>;
@@ -103,7 +112,11 @@ export function parseWeatherPayload(payload: any, day: string): WeatherDay {
     code: pick('weather_code', i),
     rain: pick('precipitation_probability', i),
     wind: pick('wind_speed_10m', i),
-    uv: pick('uv_index', i)
+    uv: pick('uv_index', i),
+    gust: pick('wind_gusts_10m', i),
+    precipitation: pick('precipitation', i),
+    apparent: pick('apparent_temperature', i),
+    visibility: pick('visibility', i)
   })).sort((a, b) => a.h - b.h);
   const model = /archive-api/.test(String(payload?.source || '')) ? 'archive' : (payload?.model || 'forecast');
   return {
@@ -139,6 +152,11 @@ export function summarizeWeather(day: WeatherDay, timeMs?: number | null): Weath
     code: hour.code,
     rain: hour.rain,
     wind: hour.wind,
+    gust: hour.gust,
+    precipitation: hour.precipitation,
+    precipitationIntensity: hour.precipitation,
+    apparent: hour.apparent,
+    visibility: hour.visibility,
     uv: hour.uv,
     hour: hour.h,
     sample: `${day.day} ${String(hour.h).padStart(2, '0')}:00`,

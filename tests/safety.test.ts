@@ -66,6 +66,53 @@ describe('safety settings', () => {
     settings.webhooks = [{ ...safety.createWebhook('ntfy'), url: 'https://ntfy.sh/roametch' }];
     expect(safety.validateSafetySettings(settings)).toEqual([]);
     settings.webhooks[0].platform = 'wecom';
+    expect(safety.validateSafetySettings(settings)).toContain(`webhook:${settings.webhooks[0].id}:relayProxyUrl`);
+    settings.webhooks[0].relayProxyUrl = 'https://relay.example.com';
+    expect(safety.validateSafetySettings(settings)).toEqual([]);
+  });
+
+  it('keeps relay credentials independent and migrates legacy shared relay settings', () => {
+    const migrated = safety.normalizeSafetySettings({
+      ...enabledSettings(),
+      relayProxyUrl: 'https://legacy-relay.example.com',
+      relayToken: 'legacy-token',
+      webhooks: [{
+        id: 'legacy-wecom', name: 'wecom', platform: 'wecom', enabled: true,
+        url: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=secret'
+      }]
+    });
+    expect(migrated.webhooks[0]).toMatchObject({
+      relayProxyUrl: 'https://legacy-relay.example.com',
+      relayToken: 'legacy-token'
+    });
+    migrated.webhooks[0].relayProxyUrl = 'https://channel-relay.example.com';
+    migrated.relayProxyUrl = 'https://email-relay.example.com';
+    expect(safety.validateSafetySettings(migrated)).toEqual([]);
+    expect(migrated.webhooks[0].relayToken).toBe('legacy-token');
+  });
+
+  it('respects the independent email enable switch', () => {
+    const settings = enabledSettings();
+    settings.emailEnabled = false;
+    settings.emergencyPhone = '';
+    expect(safety.hasDeliveryChannel(settings)).toBe(false);
+    expect(safety.validateSafetySettings(settings)).toContain('channels');
+    settings.emergencyPhone = '+8613800138000';
+    expect(safety.validateSafetySettings(settings)).toEqual([]);
+    settings.emailMode = 'relay';
+    expect(safety.needsRelay(settings)).toBe(false);
+  });
+
+  it('does not let an unused email relay block independent delivery channels', () => {
+    const settings = enabledSettings();
+    settings.webhooks = [{ ...safety.createWebhook('ntfy'), url: 'https://ntfy.sh/roametch' }];
+    settings.relayProxyUrl = 'http://stale-email-relay.example.com';
+    settings.emailEnabled = false;
+    expect(safety.validateSafetySettings(settings)).toEqual([]);
+    settings.emailEnabled = true;
+    settings.emailMode = 'mailto';
+    expect(safety.validateSafetySettings(settings)).toEqual([]);
+    settings.emailMode = 'relay';
     expect(safety.validateSafetySettings(settings)).toContain('relayProxyUrl');
   });
 
@@ -73,9 +120,12 @@ describe('safety settings', () => {
     const settings = enabledSettings();
     settings.webhooks = [{ ...safety.createWebhook('ntfy'), url: 'http://ntfy.sh/roametch' }];
     expect(safety.validateSafetySettings(settings)).toContain(`webhook:${settings.webhooks[0].id}:url`);
-    settings.webhooks[0] = { ...safety.createWebhook('wecom'), url: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=secret' };
-    settings.relayProxyUrl = 'http://relay.example.com';
-    expect(safety.validateSafetySettings(settings)).toContain('relayProxyUrl');
+    settings.webhooks[0] = {
+      ...safety.createWebhook('wecom'),
+      url: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=secret',
+      relayProxyUrl: 'http://relay.example.com'
+    };
+    expect(safety.validateSafetySettings(settings)).toContain(`webhook:${settings.webhooks[0].id}:relayProxyUrl`);
   });
 
   it('normalizes TG credentials, negative chat ids, topics and native location defaults', () => {
@@ -107,18 +157,42 @@ describe('safety settings', () => {
 });
 
 describe('safety navigation and message generation', () => {
-  it('corrects only the AMap coordinate and keeps Google and Apple in WGS-84', () => {
+  it('keeps all navigation links in WGS-84 outside mainland China', () => {
     const settings = enabledSettings();
     const message = navLinks.buildSafetyMessage(position, settings, 'checkin', 'zh');
-    const [gcjLon, gcjLat] = wgs84ToGcj02(position.lon, position.lat);
-    expect(message.links).toHaveLength(3);
-    expect(message.links[0].url).toContain(`position=${gcjLon.toFixed(6)},${gcjLat.toFixed(6)}`);
-    expect(message.links[0].url).toContain('coordinate=gcj02');
-    expect(message.links[1].url).toContain(`query=${position.lat.toFixed(6)},${position.lon.toFixed(6)}`);
-    expect(message.links[2].url).toContain(`ll=${position.lat.toFixed(6)},${position.lon.toFixed(6)}`);
+    expect(message.links.map((link) => link.map)).toEqual(['amap', 'google', 'apple', 'baidu']);
+    const [amap, google, apple, baidu] = message.links.map((link) => new URL(link.url));
+    expect(amap.searchParams.get('position')).toBe('121.564468,25.033964');
+    expect(amap.searchParams.get('coordinate')).toBe('wgs84');
+    expect(google.searchParams.get('query')).toBe('25.033964,121.564468');
+    expect(apple.searchParams.get('ll')).toBe('25.033964,121.564468');
+    expect(baidu.searchParams.get('location')).toBe('25.033964,121.564468');
+    expect(baidu.searchParams.get('coord_type')).toBe('wgs84');
     expect(message.text).toContain('25.033964, 121.564468');
     expect(message.text).toContain('±8m');
     expect(message.text).toContain('24%');
+  });
+
+  it('corrects every China navigation link to GCJ-02 and supports Baidu', () => {
+    const chinaPosition = { ...position, lat: 31.2304, lon: 121.4737 };
+    const links = navLinks.buildNavigationLinks(chinaPosition, 'all', 'en');
+    const [gcjLon, gcjLat] = wgs84ToGcj02(chinaPosition.lon, chinaPosition.lat);
+    const latLon = `${gcjLat.toFixed(6)},${gcjLon.toFixed(6)}`;
+    const [amap, google, apple, baidu] = links.map((link) => new URL(link.url));
+    expect(amap.origin + amap.pathname).toBe('https://uri.amap.com/marker');
+    expect(amap.searchParams.get('position')).toBe(`${gcjLon.toFixed(6)},${gcjLat.toFixed(6)}`);
+    expect(amap.searchParams.get('coordinate')).toBe('gaode');
+    expect(google.origin + google.pathname).toBe('https://www.google.com/maps/search/');
+    expect(google.searchParams.get('query')).toBe(latLon);
+    expect(apple.origin + apple.pathname).toBe('https://maps.apple.com/');
+    expect(apple.searchParams.get('ll')).toBe(latLon);
+    expect(baidu.origin + baidu.pathname).toBe('https://api.map.baidu.com/marker');
+    expect(baidu.searchParams.get('location')).toBe(latLon);
+    expect(baidu.searchParams.get('coord_type')).toBe('gcj02');
+    expect(baidu.searchParams.get('src')).toBe('webapp.RoamEtch.app');
+    expect(links.every((link) => link.label.includes('China-corrected'))).toBe(true);
+    expect(navLinks.buildNavigationLinks(chinaPosition, 'baidu', 'zh').map((link) => link.map)).toEqual(['baidu']);
+    expect(safety.normalizeSafetySettings({ preferredNavMap: 'baidu' }).preferredNavMap).toBe('baidu');
   });
 
   it('honors the preferred map and builds compact SMS and mail drafts', () => {
@@ -178,12 +252,13 @@ describe('safety notifier', () => {
   });
 
   it('routes WeCom through the configured relay and signs Feishu and DingTalk', async () => {
-    const settings = { ...enabledSettings(), emergencyEmails: [], relayProxyUrl: 'https://relay.example.com/' };
+    const settings = { ...enabledSettings(), emergencyEmails: [] };
     const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{"errcode":0}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    const relay = { relayProxyUrl: 'https://relay.example.com/', relayToken: '' };
     settings.webhooks = [
-      { ...safety.createWebhook('wecom'), url: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=secret' },
-      { ...safety.createWebhook('feishu'), url: 'https://open.feishu.cn/open-apis/bot/v2/hook/secret', secret: 'signing-secret' },
-      { ...safety.createWebhook('dingtalk'), url: 'https://oapi.dingtalk.com/robot/send?access_token=secret', secret: 'signing-secret' }
+      { ...safety.createWebhook('wecom'), ...relay, url: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=secret' },
+      { ...safety.createWebhook('feishu'), ...relay, url: 'https://open.feishu.cn/open-apis/bot/v2/hook/secret', secret: 'signing-secret' },
+      { ...safety.createWebhook('dingtalk'), ...relay, url: 'https://oapi.dingtalk.com/robot/send?access_token=secret', secret: 'signing-secret' }
     ];
     const results = await notifier.sendSafetyCheckIn(settings, position, 'sos', 'en', {
       fetchImpl: fetchImpl as any, automated: true, now: () => Date.parse('2026-11-28T08:42:10Z')
@@ -213,6 +288,41 @@ describe('safety notifier', () => {
     const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => { throw new TypeError('Failed to fetch'); });
     const relayResults = await notifier.sendSafetyCheckIn(settings, position, 'checkin', 'en', { fetchImpl: fetchImpl as any, automated: true });
     expect(relayResults[0]).toMatchObject({ ok: false, detail: 'network-or-cors', fallback: 'mailto' });
+  });
+
+  it('does not send or offer fallback email when the email channel is disabled', async () => {
+    const settings = { ...enabledSettings(), emailEnabled: false };
+    settings.webhooks = [{ ...safety.createWebhook('custom'), url: 'https://example.com/hook' }];
+    const openUrl = vi.fn();
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 }));
+    const results = await notifier.sendSafetyCheckIn(settings, position, 'checkin', 'en', {
+      openUrl,
+      fetchImpl: fetchImpl as any,
+      automated: true
+    });
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(results).toEqual([{ channel: settings.webhooks[0].id, ok: true, detail: 'ok' }]);
+    const message = navLinks.buildSafetyMessage(position, settings, 'checkin', 'en');
+    expect(notifier.fallbackHref(settings, message, 'mailto')).toBeNull();
+  });
+
+  it('tests only the email channel in draft or relay mode', async () => {
+    const settings = enabledSettings();
+    const openUrl = vi.fn();
+    await expect(notifier.sendEmailTest(settings, position, 'en', { openUrl })).resolves.toMatchObject({
+      channel: 'email', ok: true, detail: 'draft-opened'
+    });
+    expect(openUrl).toHaveBeenCalledOnce();
+
+    settings.emailMode = 'relay';
+    settings.relayProxyUrl = 'https://email-relay.example.com';
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL) => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    await expect(notifier.sendEmailTest(settings, position, 'en', { fetchImpl: fetchImpl as any })).resolves.toMatchObject({
+      channel: 'email', ok: true, detail: 'ok'
+    });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(fetchImpl.mock.calls[0][0]).toBe('https://email-relay.example.com/api/notify/email');
   });
 
   it('rejects plaintext notification requests before calling fetch', async () => {
@@ -276,7 +386,7 @@ describe('safety notifier', () => {
       heading: 360
     });
     expect(location.reply_markup.inline_keyboard).toHaveLength(2);
-    expect(location.reply_markup.inline_keyboard[0][0].url).toContain('coordinate=gcj02');
+    expect(location.reply_markup.inline_keyboard[0][0].url).toContain('coordinate=wgs84');
     expect(location.reply_markup.inline_keyboard[1].map((button: any) => button.url).join(' ')).toContain('25.033964');
     const telemetry = JSON.parse(fetchImpl.mock.calls[1][1].body as string);
     expect(telemetry.parse_mode).toBe('HTML');
@@ -319,7 +429,9 @@ describe('safety notifier', () => {
       ...safety.createWebhook('telegram'),
       botToken: '123456:abcdefghijklmnopqrstuvwxyz123456',
       chatId: '-1001234567890',
-      url: 'https://tg-proxy.example'
+      url: 'https://tg-proxy.example',
+      relayProxyUrl: 'https://relay.example.com/',
+      relayToken: 'relay-secret'
     };
     settings.webhooks = [webhook];
     const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{"ok":true}', {
@@ -343,7 +455,8 @@ describe('safety notifier', () => {
     const webhook = {
       ...safety.createWebhook('telegram'),
       botToken: '123456:abcdefghijklmnopqrstuvwxyz123456',
-      chatId: '-1001234567890'
+      chatId: '-1001234567890',
+      relayProxyUrl: 'https://relay.example.com'
     };
     settings.webhooks = [webhook];
     const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({

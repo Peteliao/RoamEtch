@@ -1,5 +1,5 @@
 import { get } from './settings';
-import { weatherCodeKey, type WeatherSummary } from './weather';
+import { weatherCodeKey, type WeatherHour, type WeatherSummary } from './weather';
 
 export type WeatherAlertLevel = 'warning' | 'severe' | 'extreme';
 export type WeatherAlertKind = 'thunderstorm' | 'heavyRain' | 'snow' | 'wind' | 'heat' | 'cold' | 'official' | 'other';
@@ -74,8 +74,9 @@ type Provider = {
 };
 
 const OPEN_METEO_FIELDS = 'temperature_2m,weather_code,precipitation,wind_speed_10m,wind_gusts_10m';
-const OPEN_METEO_CURRENT = `${OPEN_METEO_FIELDS},rain,showers,snowfall,uv_index`;
-const OPEN_METEO_HOURLY = 'temperature_2m,weather_code,precipitation,precipitation_probability,wind_speed_10m,wind_gusts_10m';
+const OPEN_METEO_DETAILS = 'rain,showers,snowfall,uv_index,apparent_temperature,visibility';
+const OPEN_METEO_CURRENT = `${OPEN_METEO_FIELDS},${OPEN_METEO_DETAILS}`;
+const OPEN_METEO_HOURLY = `${OPEN_METEO_FIELDS},precipitation_probability,apparent_temperature,visibility,uv_index`;
 
 function finite(value: any): number | null {
   if (value == null || value === '') return null;
@@ -94,7 +95,8 @@ function text(value: any, max = 160): string {
 
 function summary(values: {
   temp?: any; code?: any; condition?: any; rain?: any; wind?: any; gust?: any;
-  precipitation?: any; uv?: any; sample?: string;
+  precipitation?: any; precipitationIntensity?: any; apparent?: any; visibility?: any;
+  uv?: any; sample?: string;
 }): WeatherSummary {
   const code = bounded(values.code, 0, 999);
   const condition = text(values.condition, 80);
@@ -112,6 +114,9 @@ function summary(values: {
     wind: bounded(values.wind, 0, 500),
     gust: bounded(values.gust, 0, 500),
     precipitation: bounded(values.precipitation, 0, 1000),
+    precipitationIntensity: bounded(values.precipitationIntensity, 0, 1000),
+    apparent: bounded(values.apparent, -100, 80),
+    visibility: bounded(values.visibility, 0, 1_000_000),
     uv,
     hour: 12,
     sample: values.sample || '',
@@ -119,28 +124,36 @@ function summary(values: {
   };
 }
 
-function parseTime(value: any, fallback: number): number {
+function parseTime(value: any, fallback: number, utcOffsetSeconds?: number | null): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value > 10_000_000_000 ? value : value * 1000;
   if (typeof value === 'string' && value.trim()) {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) return parsed;
+    const raw = value.trim();
+    const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+    const parsed = Date.parse(zoned || utcOffsetSeconds == null ? raw : `${raw}Z`);
+    if (Number.isFinite(parsed)) return utcOffsetSeconds != null && !zoned ? parsed - utcOffsetSeconds * 1000 : parsed;
   }
   return fallback;
 }
 
-function clock(iso: string, fallback: number): { time: number; sample: string } {
-  const time = parseTime(iso, fallback);
+function clock(iso: string, fallback: number, utcOffsetSeconds?: number | null): { time: number; sample: string } {
+  const time = parseTime(iso, fallback, utcOffsetSeconds);
   const match = /T(\d{2}):/.exec(String(iso || ''));
   return { time, sample: match ? `${String(iso).slice(0, 10)} ${match[1]}:00` : '' };
 }
 
-function hourlyValueAt(payload: any, time: number, field: string): number | null {
+function hourlyValueAt(payload: any, time: number, field: string, utcOffsetSeconds?: number | null): number | null {
   const times = payload?.hourly?.time;
   const values = payload?.hourly?.[field];
   if (!Array.isArray(times) || !Array.isArray(values) || !times.length) return null;
-  let index = times.findIndex((value) => parseTime(value, time) >= time - 60_000);
-  if (index < 0) index = times.length - 1;
-  return values[index];
+  let best = -1;
+  let bestDelta = Infinity;
+  for (let i = 0; i < times.length; i++) {
+    const at = parseTime(times[i], time, utcOffsetSeconds);
+    const delta = at <= time + 60_000 ? time - at : Infinity;
+    if (delta < bestDelta) { best = i; bestDelta = delta; }
+  }
+  if (best < 0) best = times.length - 1;
+  return values[best];
 }
 
 function withSampleHour(value: WeatherSummary): WeatherSummary {
@@ -190,7 +203,28 @@ export function assessWeatherAlert(values: {
   return alert;
 }
 
-function openMeteoAlerts(payload: any, fallback: ParsedWeather['summary']): WeatherAlert[] {
+function openMeteoHours(payload: any, sampledAt: number, utcOffsetSeconds: number | null): WeatherHour[] {
+  const hourly = payload?.hourly;
+  if (!Array.isArray(hourly?.time)) return [];
+  const hours: WeatherHour[] = [];
+  for (let i = 0; i < hourly.time.length && hours.length < 3; i++) {
+    const time = parseTime(hourly.time[i], sampledAt, utcOffsetSeconds);
+    if (time <= sampledAt + 60_000) continue;
+    const value = (field: string, min: number, max: number) => bounded(hourly[field]?.[i], min, max);
+    const match = /T(\d{2}):/.exec(String(hourly.time[i]));
+    hours.push({
+      time, h: match ? Number(match[1]) : new Date(time).getHours(),
+      temp: value('temperature_2m', -100, 80), code: value('weather_code', 0, 999),
+      rain: value('precipitation_probability', 0, 100), wind: value('wind_speed_10m', 0, 500),
+      gust: value('wind_gusts_10m', 0, 500), precipitation: value('precipitation', 0, 1000),
+      apparent: value('apparent_temperature', -100, 80), visibility: value('visibility', 0, 1_000_000),
+      uv: value('uv_index', 0, 30)
+    });
+  }
+  return hours;
+}
+
+function openMeteoAlerts(payload: any, fallback: ParsedWeather['summary'], utcOffsetSeconds: number | null = null): WeatherAlert[] {
   const alerts: WeatherAlert[] = [];
   const current = assessWeatherAlert(fallback);
   if (current) alerts.push(current);
@@ -199,7 +233,7 @@ function openMeteoAlerts(payload: any, fallback: ParsedWeather['summary']): Weat
   const now = Date.now();
   let forecast: WeatherAlert | null = null;
   for (let i = 0; i < hourly.time.length; i++) {
-    const at = parseTime(hourly.time[i], now);
+    const at = parseTime(hourly.time[i], now, utcOffsetSeconds);
     if (at < now || at > now + 3 * 3600_000) continue;
     const next = assessWeatherAlert({
       code: hourly.weather_code?.[i], rain: hourly.precipitation_probability?.[i],
@@ -218,14 +252,15 @@ async function parseOpenMeteo(res: Response, model: 'best_match' | 'cma'): Promi
   const payload = await res.json();
   if (payload?.error) throw new Error('weather-provider-error');
   const current = payload?.current || {};
+  const utcOffsetSeconds = finite(payload?.utc_offset_seconds);
   let picked = current;
   if (model === 'cma' || (!Object.keys(current).length && Array.isArray(payload?.hourly?.time))) {
     const times: any[] = payload?.hourly?.time || [];
     const now = Date.now();
-    let index = times.findIndex((value) => parseTime(value, now) >= now - 30 * 60_000);
+    let index = times.findIndex((value) => parseTime(value, now, utcOffsetSeconds) >= now - 30 * 60_000);
     if (index < 0) index = 0;
     const at = times[index];
-    const stamp = clock(String(at || ''), now);
+    const stamp = clock(String(at || ''), now, utcOffsetSeconds);
     picked = {
       time: at,
       temperature_2m: payload?.hourly?.temperature_2m?.[index],
@@ -236,24 +271,34 @@ async function parseOpenMeteo(res: Response, model: 'best_match' | 'cma'): Promi
     };
     const fallback = withSampleHour(summary({
       temp: picked.temperature_2m, code: picked.weather_code, precipitation: picked.precipitation,
+      precipitationIntensity: picked.precipitation,
+      rain: payload?.hourly?.precipitation_probability?.[index],
+      apparent: payload?.hourly?.apparent_temperature?.[index],
+      visibility: payload?.hourly?.visibility?.[index], uv: payload?.hourly?.uv_index?.[index],
       wind: picked.wind_speed_10m, gust: picked.wind_gusts_10m, sample: stamp.sample
     }));
+    fallback.hours = openMeteoHours(payload, stamp.time, utcOffsetSeconds);
     return {
       sampledAt: stamp.time, source: model === 'cma' ? 'Open-Meteo · CMA GRAPES' : WEATHER_SOURCE,
       providerId: model === 'cma' ? 'open-meteo-cma' : 'open-meteo',
-      timezone: text(payload?.timezone, 80), summary: fallback, alerts: openMeteoAlerts(payload, fallback)
+      timezone: text(payload?.timezone, 80), summary: fallback, alerts: openMeteoAlerts(payload, fallback, utcOffsetSeconds)
     };
   }
-  const stamp = clock(String(current.time || ''), Date.now());
+  const stamp = clock(String(current.time || ''), Date.now(), utcOffsetSeconds);
+  const intervalSeconds = bounded(current.interval, 60, 86_400) ?? 900;
+  const precipitation = bounded(current.precipitation, 0, 1000);
   const parsed = withSampleHour(summary({
     temp: current.temperature_2m, code: current.weather_code,
-    rain: current.precipitation_probability ?? hourlyValueAt(payload, stamp.time, 'precipitation_probability'),
+    rain: current.precipitation_probability ?? hourlyValueAt(payload, stamp.time, 'precipitation_probability', utcOffsetSeconds),
     wind: current.wind_speed_10m, gust: current.wind_gusts_10m,
-    precipitation: current.precipitation, uv: current.uv_index, sample: stamp.sample
+    precipitation, precipitationIntensity: precipitation == null ? null : precipitation * 3600 / intervalSeconds,
+    apparent: current.apparent_temperature, visibility: current.visibility,
+    uv: current.uv_index, sample: stamp.sample
   }));
+  parsed.hours = openMeteoHours(payload, stamp.time, utcOffsetSeconds);
   return {
     sampledAt: stamp.time, source: WEATHER_SOURCE, providerId: 'open-meteo',
-    timezone: text(payload?.timezone, 80), summary: parsed, alerts: openMeteoAlerts(payload, parsed)
+    timezone: text(payload?.timezone, 80), summary: parsed, alerts: openMeteoAlerts(payload, parsed, utcOffsetSeconds)
   };
 }
 
@@ -262,8 +307,8 @@ async function fetchOpenMeteo(lat: number, lon: number, fetchImpl: typeof fetch,
   const params = new URLSearchParams({
     latitude: lat.toFixed(4), longitude: lon.toFixed(4), timezone: 'auto',
     ...(cma
-      ? { hourly: OPEN_METEO_FIELDS, forecast_hours: '6', forecast_days: '1' }
-      : { current: OPEN_METEO_CURRENT, hourly: OPEN_METEO_HOURLY, forecast_days: '1' })
+      ? { hourly: OPEN_METEO_HOURLY, forecast_hours: '6', forecast_days: '1' }
+      : { current: OPEN_METEO_CURRENT, hourly: OPEN_METEO_HOURLY, forecast_hours: '6', forecast_days: '1' })
   });
   const res = await fetchImpl(`${base}?${params}`, { signal, cache: 'no-store' });
   if (!res.ok) throw new Error(`weather-http-${res.status}`);
@@ -394,6 +439,9 @@ async function fetchCustom(lat: number, lon: number, fetchImpl: typeof fetch, si
     wind: pick('windSpeed', 'current.wind_speed_10m', 'wind_speed_10m', 'windSpeed'),
     gust: pick('gust', 'current.wind_gusts_10m', 'wind_gusts_10m', 'gust'),
     precipitation: pick('precipitation', 'current.precipitation', 'precipitation'),
+    precipitationIntensity: pick('precipitationIntensity', 'current.precipitation_intensity', 'precipitationIntensity'),
+    apparent: pick('apparentTemperature', 'current.apparent_temperature', 'apparent_temperature', 'apparentTemperature'),
+    visibility: pick('visibility', 'current.visibility', 'visibility'),
     uv: pick('uvIndex', 'current.uv_index', 'uv_index', 'uvIndex'), sample: stamp.sample
   });
   const alerts: WeatherAlert[] = [];
@@ -612,6 +660,8 @@ export function normalizeWeatherLog(value: any): RecordedWeather[] {
         condition: text(item.summary.condition, 80) || null,
         rain: bounded(item.summary.rain, 0, 100), wind: bounded(item.summary.wind, 0, 500),
         gust: bounded(item.summary.gust, 0, 500), precipitation: bounded(item.summary.precipitation, 0, 1000),
+        precipitationIntensity: bounded(item.summary.precipitationIntensity, 0, 1000),
+        apparent: bounded(item.summary.apparent, -100, 80), visibility: bounded(item.summary.visibility, 0, 1_000_000),
         uv: bounded(item.summary.uv, 0, 30), hour: finite(item.summary.hour) ?? 12,
         sample: text(item.summary.sample, 80),
         missing: Array.isArray(item.summary.missing) ? item.summary.missing.filter((key) => key === 'rain' || key === 'uv') : []
