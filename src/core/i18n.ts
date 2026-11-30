@@ -37,6 +37,15 @@ const zh = {
     migrationRollbackBlocked: '另一个标签页或浏览器扩展阻止了自动迁移回滚。已验证的恢复数据库和恢复点已保留。',
     migrationRollbackFailed: '无法验证自动迁移回滚。恢复点及临时恢复数据库已保留。'
   },
+  security: {
+    title: '安全加密不可用',
+    insecureContext: '当前页面不是安全上下文。加密实时组队和加密备份已停用；记录、轨迹分析和未加密导出仍可继续。请使用 HTTPS 或官方原生应用。',
+    webCryptoUnavailable: '当前环境未提供 WebCrypto。加密实时组队和加密备份已停用；记录、轨迹分析和未加密导出仍可继续。',
+    aesGcmUnavailable: '当前环境的 WebCrypto 未通过 AES-GCM 往返校验。加密实时组队和加密备份已停用；记录、轨迹分析和未加密导出仍可继续。',
+    meetDisabled: '当前环境不支持安全加密，加密组队已停用。',
+    backupEncryptionDisabled: '当前环境无法安全加密，加密备份已停用；未加密导出仍可使用。',
+    action: '我知道了'
+  },
   tabs: { record: '记录', meet: '组队', trips: '行程', analysis: '分析', export: '分享', settings: '设置' },
   common: {
     ok: '确定', cancel: '取消', save: '保存', delete: '删除', edit: '编辑', close: '关闭',
@@ -94,6 +103,8 @@ const zh = {
     errBusy: '相机正被其他应用占用',
     errGeneric: '无法启动网页相机',
     errHint: '请允许浏览器使用相机后重试。网页相机不会切走页面，定位可继续记录。',
+    errNativeHint: '无法启动应用内相机。请检查相机权限，或使用系统相机；系统相机拍摄后会自动导入。',
+    useSystemCamera: '使用系统相机',
     lockCountdown: '已保存 · {{s}} 秒后自动黑屏锁定',
     lockNow: '立即锁定',
     lens: '选择镜头',
@@ -1065,6 +1076,7 @@ const zh = {
     posterVectorFallback: '底图 CORS 受限或离线，已降级为纯矢量海报',
     wechatHint: '长按图片保存到相册',
     wechatFileHint: '微信内无法直接下载文件，请点右上角「在浏览器打开」后再导出',
+    nativeFailed: '原生导出失败，请重试或检查可用存储空间',
     openInBrowser: '引导：右上角 ⋯ → 在浏览器打开',
     gpx: 'GPX 轨迹', gpxHint: 'WGS-84 标准坐标，兼容 Strava / 两步路 / Garmin',
     geojson: 'GeoJSON', geojsonHint: 'WGS-84 · RFC 7946', kml: 'KML', kmlHint: 'Google Earth / 奥维',
@@ -1559,6 +1571,11 @@ const zh = {
     storagePersistence: '持久存储', storagePersisted: '已开启', storageNotPersisted: '未开启', storagePersistUnsupported: '浏览器不支持或状态不可用',
     storagePersist: '申请持久存储', storagePersistHint: '降低浏览器在空间不足时自动清理数据的风险；持久存储不替代整库备份。',
     storagePersistOk: '已开启持久存储', storagePersistFail: '未能开启持久存储，请定期备份',
+    nativeBackupTitle: '原生数据安全提醒',
+    nativeBackupHint: '应用数据保存在此设备上，并不等同于备份。请定期导出加密备份，避免系统清理或设备丢失后无法恢复。',
+    nativeBackupAction: '前往加密备份',
+    nativeStorageOk: '启动存储读写检查通过；能否长期保留仍取决于系统。',
+    nativeStorageRisk: '存储检查未全部通过或持久存储未开启，建议立即导出加密备份。',
     healthIdle: '存储健康：尚未检查', healthCheck: '检查存储完整性', healthChecking: '正在检查…',
     healthCancel: '取消检查', healthCancelled: '已取消检查，未改动任何数据',
     healthProgress: '正在检查{{phase}}：已处理 {{n}} 行',
@@ -1886,7 +1903,9 @@ const zh = {
     wakeLockFail: '屏幕常亮不可用',
     pointFiltered: '异常跳点已过滤', saved: '已保存',
     workerBusy: '后台计算中…', copied: '已复制到剪贴板',
-    copyFail: '复制失败，请手动复制', downloadBlocked: '下载被拦截，请长按保存或在浏览器打开'
+    copyFail: '复制失败，请手动复制', downloadBlocked: '下载被拦截，请长按保存或在浏览器打开',
+    nativeNotificationDenied: '通知权限未开启：前台服务通知可能不显示，但记录仍可继续。',
+    nativeBackgroundDenied: '后台定位未授权：仅能前台记录，锁屏或切到后台后可能中断。'
   },
   units: { km: 'km', m: 'm', kmh: 'km/h', mph: 'mph', minKm: '/km', minMi: '/mi', ft: 'ft', mi: 'mi' }
 };
@@ -1918,6 +1937,15 @@ const en = {
     migrationRollbackCheckpointInvalid: 'The recovery checkpoint schema does not match the failed migration.',
     migrationRollbackBlocked: 'Another tab or browser extension is blocking automatic migration rollback. The verified recovery database and checkpoint have been retained.',
     migrationRollbackFailed: 'Automatic migration rollback could not be verified. The checkpoint and temporary recovery database have been retained.'
+  },
+  security: {
+    title: 'Secure encryption unavailable',
+    insecureContext: 'This page is not in a secure context. Encrypted live meetup and encrypted backups are disabled; recording, track analysis, and unencrypted exports still work. Use HTTPS or the official native app.',
+    webCryptoUnavailable: 'WebCrypto is unavailable in this environment. Encrypted live meetup and encrypted backups are disabled; recording, track analysis, and unencrypted exports still work.',
+    aesGcmUnavailable: 'WebCrypto failed its AES-GCM round-trip check in this environment. Encrypted live meetup and encrypted backups are disabled; recording, track analysis, and unencrypted exports still work.',
+    meetDisabled: 'Secure encryption is unavailable here, so encrypted meetup is disabled.',
+    backupEncryptionDisabled: 'Secure encryption is unavailable here, so encrypted backups are disabled; unencrypted exports still work.',
+    action: 'Got it'
   },
   tabs: { record: 'Record', meet: 'Meet', trips: 'Trips', analysis: 'Analysis', export: 'Share', settings: 'Settings' },
   common: {
@@ -1976,6 +2004,8 @@ const en = {
     errBusy: 'Camera is in use by another app',
     errGeneric: 'Web camera could not start',
     errHint: 'Allow camera access and retry. The in-app camera keeps the page foregrounded for GPS.',
+    errNativeHint: 'The in-app camera could not start. Check camera permission or use the system camera; the photo will be imported automatically.',
+    useSystemCamera: 'Use system camera',
     lockCountdown: 'Saved · blacking out in {{s}} s',
     lockNow: 'Lock now',
     lens: 'Choose lens',
@@ -2946,6 +2976,7 @@ const en = {
     posterVectorFallback: 'Basemap CORS blocked or offline — vector fallback used',
     wechatHint: 'Long-press the image to save',
     wechatFileHint: 'WeChat blocks file downloads — open in external browser via top-right menu',
+    nativeFailed: 'Native export failed. Retry or check available storage',
     openInBrowser: 'Tip: top-right ⋯ → Open in browser',
     gpx: 'GPX track', gpxHint: 'WGS-84 standard — Strava / Garmin compatible',
     geojson: 'GeoJSON', geojsonHint: 'WGS-84 · RFC 7946', kml: 'KML', kmlHint: 'Google Earth',
@@ -3440,6 +3471,11 @@ const en = {
     storagePersistence: 'Persistent storage', storagePersisted: 'Enabled', storageNotPersisted: 'Not enabled', storagePersistUnsupported: 'Unsupported or unavailable',
     storagePersist: 'Request persistent storage', storagePersistHint: 'Reduces the risk of browser eviction when space is low. Persistent storage does not replace a full backup.',
     storagePersistOk: 'Persistent storage enabled', storagePersistFail: 'Could not enable persistent storage; back up regularly',
+    nativeBackupTitle: 'Native data safety reminder',
+    nativeBackupHint: 'App data lives on this device and is not a backup. Export an encrypted backup regularly so it can be restored after system cleanup or device loss.',
+    nativeBackupAction: 'Go to encrypted backup',
+    nativeStorageOk: 'Startup storage read/write checks passed; long-term retention still depends on the system.',
+    nativeStorageRisk: 'A storage check failed or persistent storage is off. Export an encrypted backup now.',
     healthIdle: 'Storage health: not checked', healthCheck: 'Check storage integrity', healthChecking: 'Checking…',
     healthCancel: 'Cancel check', healthCancelled: 'Check cancelled; no data was changed',
     healthProgress: 'Checking {{phase}}: {{n}} rows processed',
@@ -3767,7 +3803,9 @@ const en = {
     wakeLockFail: 'Wake lock unavailable',
     pointFiltered: 'Outlier point filtered', saved: 'Saved',
     workerBusy: 'Computing in background…', copied: 'Copied to clipboard',
-    copyFail: 'Copy failed — copy manually', downloadBlocked: 'Download blocked — long-press to save or open in browser'
+    copyFail: 'Copy failed — copy manually', downloadBlocked: 'Download blocked — long-press to save or open in browser',
+    nativeNotificationDenied: 'Notifications are off: the foreground-service notice may not appear, but recording can continue.',
+    nativeBackgroundDenied: 'Background location is not authorized: recording works only in the foreground and may stop when locked or backgrounded.'
   },
   units: { km: 'km', m: 'm', kmh: 'km/h', mph: 'mph', minKm: '/km', minMi: '/mi', ft: 'ft', mi: 'mi' }
 };

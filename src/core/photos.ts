@@ -41,9 +41,11 @@ async function loadBitmap(file): Promise<any> {
   }
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = URL.createObjectURL(file);
+    const url = URL.createObjectURL(file);
+    const release = () => URL.revokeObjectURL(url);
+    img.onload = () => { release(); resolve(img); };
+    img.onerror = () => { release(); reject(new Error('image-decode-failed')); };
+    img.src = url;
   });
 }
 

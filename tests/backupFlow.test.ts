@@ -20,6 +20,7 @@ vi.mock('../src/core/backup', () => ({
 }));
 vi.mock('../src/core/backupHistory', () => ({ appendBackupHistory: mocks.appendBackupHistory }));
 vi.mock('../src/core/backupCrypto', () => ({ isEncryptedBackupFile: vi.fn(async () => false), MIN_BACKUP_PASSWORD: 8 }));
+vi.mock('../src/core/runtimeSecurity', () => ({ checkRuntimeSecurity: vi.fn(async () => ({ ok: true, reason: null })) }));
 vi.mock('../src/core/store', () => ({ TRIP_SCHEMA_VERSION: 7 }));
 vi.mock('../src/core/settings', () => ({ get: vi.fn(() => 0), set: mocks.set }));
 vi.mock('../src/core/events', () => ({ emit: mocks.emit, on: vi.fn() }));
@@ -32,6 +33,8 @@ vi.mock('../src/ui/helpers', async (importOriginal) => ({
 }));
 
 import { exportBackupFlow, restoreBackupFlow } from '../src/ui/backupFlow';
+import { checkRuntimeSecurity } from '../src/core/runtimeSecurity';
+import { isEncryptedBackupFile } from '../src/core/backupCrypto';
 
 const counts = { trips: 2, segments: 3, trackChunks: 4, waypoints: 5, media: 6 };
 
@@ -89,6 +92,50 @@ describe('backup flow history', () => {
     expect(mocks.appendBackupHistory).toHaveBeenLastCalledWith(expect.objectContaining({
       kind: 'export', status: 'exported', source: 'pre-restore', encrypted: true
     }));
+  });
+
+  it('does not mark a cancelled native share as a completed backup', async () => {
+    mocks.triggerDownload.mockResolvedValueOnce('cancelled');
+
+    await expect(exportBackupFlow({ promptEncryption: false })).resolves.toBe(false);
+
+    expect(mocks.appendBackupHistory).not.toHaveBeenCalled();
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.emit).not.toHaveBeenCalledWith('backup:exported', expect.anything());
+  });
+
+  it('records failed native exports and does not update backup state', async () => {
+    mocks.triggerDownload.mockResolvedValueOnce('failed');
+
+    await expect(exportBackupFlow({ promptEncryption: false })).rejects.toThrow('backup-export-failed');
+
+    expect(mocks.appendBackupHistory).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'export', status: 'failed', filename: 'roametch-backup-20261126.trip', bytes: 6
+    }));
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
+  it('disables encryption but keeps plaintext export available when runtime security fails', async () => {
+    vi.mocked(checkRuntimeSecurity).mockResolvedValueOnce({ ok: false, reason: 'insecure-context' });
+    const pending = exportBackupFlow();
+    await vi.waitFor(() => expect(document.querySelector('.modal-backdrop .btn.primary')).toBeTruthy());
+
+    const encrypt = document.querySelector<HTMLInputElement>('.modal-backdrop input[type="checkbox"]')!;
+    expect(encrypt.checked).toBe(false);
+    expect(encrypt.disabled).toBe(true);
+    document.querySelector<HTMLButtonElement>('.modal-backdrop .btn.primary')!.click();
+
+    await expect(pending).resolves.toBe(true);
+    expect(mocks.exportBackup).toHaveBeenCalledWith({ password: '' });
+  });
+
+  it('blocks encrypted restore before asking for a password when runtime security fails', async () => {
+    vi.mocked(isEncryptedBackupFile).mockResolvedValueOnce(true);
+    vi.mocked(checkRuntimeSecurity).mockResolvedValueOnce({ ok: false, reason: 'webcrypto-unavailable' });
+
+    await expect(restoreBackupFlow(new File(['backup'], 'encrypted.roametch.enc'))).resolves.toBe(false);
+    expect(mocks.toast).toHaveBeenCalledWith('security.backupEncryptionDisabled', 'err', 5200);
+    expect(mocks.inspectBackup).not.toHaveBeenCalled();
   });
 
   it('records verified restore success and notifies listeners', async () => {

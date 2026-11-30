@@ -1,6 +1,7 @@
 import { currentLang, en, t, zh } from '../core/i18n';
 import { emit } from '../core/events';
 import { rec } from '../core/recorder';
+import { locationAdapter } from '../core/location';
 import { buildSafetyMessage } from '../core/navLinks';
 import { fallbackHref, safetyCooldownRemaining, sendSafetyCheckIn } from '../core/notifier';
 import {
@@ -50,23 +51,19 @@ export async function locateForSafety(): Promise<SafetyPosition | null> {
   if (current && Date.now() - (current.timestamp || 0) <= 5 * 60_000) {
     return { ...current, batteryLevel: await readSafetyBattery() ?? current.batteryLevel };
   }
-  if (!navigator.geolocation) return null;
-  const position = await new Promise<SafetyPosition | null>((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      (fix) => resolve({
-        lat: fix.coords.latitude,
-        lon: fix.coords.longitude,
-        accuracy: fix.coords.accuracy,
-        altitude: fix.coords.altitude ?? undefined,
-        speed: fix.coords.speed ?? undefined,
-        heading: fix.coords.heading ?? undefined,
-        timestamp: fix.timestamp || Date.now(),
-        recordingState: recorderState()
-      }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000 }
-    );
-  });
+  if (!locationAdapter.isAvailable()) return null;
+  const position = await locationAdapter.getCurrentPosition({
+    enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000
+  }).then((fix) => ({
+    lat: fix.lat,
+    lon: fix.lon,
+    accuracy: fix.acc ?? undefined,
+    altitude: fix.alt ?? undefined,
+    speed: fix.speed ?? undefined,
+    heading: fix.heading ?? undefined,
+    timestamp: fix.t,
+    recordingState: recorderState()
+  })).catch(() => null);
   return position ? { ...position, batteryLevel: await readSafetyBattery() ?? position.batteryLevel } : null;
 }
 

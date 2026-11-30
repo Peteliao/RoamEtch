@@ -1,4 +1,6 @@
 import { t } from './i18n';
+import { isNativeShell } from './platform';
+import { exportNativeBlob } from './nativeExport';
 
 // The web platform has no silent "save to Photos". A full-resolution capture is
 // handed to the system share sheet (which can store it in the device gallery),
@@ -24,6 +26,7 @@ export async function saveOriginalPhoto(blob: Blob, takenAt = Date.now()): Promi
   if (!(blob instanceof Blob) || !blob.size) return 'failed';
   const type = blob.type || 'image/jpeg';
   const name = photoFileName(takenAt);
+  if (isNativeShell()) return exportNativeBlob(blob, name);
   let file: File;
   try {
     file = new File([blob], name, { type, lastModified: takenAt });

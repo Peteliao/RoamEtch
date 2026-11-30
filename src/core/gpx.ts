@@ -3,8 +3,12 @@ import { createTrip, addSegment, appendPoints, addWaypoint, updateTrip, deleteTr
 import { uuid } from './geo';
 import { streamGPX, type GPXStreamInput } from './gpxStream';
 import { buildGPX, buildGeoJSON, buildKML } from './gpxFormat';
+import { isNativeShell } from './platform';
+import { exportNativeBlob, type NativeExportResult } from './nativeExport';
 
 export { buildGPX, buildGeoJSON, buildKML };
+
+export type DownloadResult = 'downloaded' | NativeExportResult;
 
 function validTimestamp(value: number | null | undefined) {
   return Number.isFinite(value) && !Number.isNaN(new Date(value).getTime()) ? value : null;
@@ -147,10 +151,11 @@ export async function importGPXFile(
 
 export function downloadText(text, filename, mime = 'application/octet-stream') {
   const blob = new Blob([text], { type: mime });
-  triggerDownload(blob, filename);
+  return triggerDownload(blob, filename);
 }
 
-export function triggerDownload(blob, filename) {
+export function triggerDownload(blob: Blob, filename: string): DownloadResult | Promise<DownloadResult> {
+  if (isNativeShell()) return exportNativeBlob(blob, filename);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -159,6 +164,7 @@ export function triggerDownload(blob, filename) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return 'downloaded';
 }
 
 export { uuid };

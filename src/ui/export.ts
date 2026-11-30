@@ -18,7 +18,7 @@ import {
   SHARE_BACKGROUNDS, SHARE_FONTS, SHARE_LAYOUTS, SHARE_TRACK_COLORS, VIDEO_CAMERAS,
   SHARE_STYLE_DEFAULTS, normalizeShareStyle, trackColorValue
 } from '../core/shareStyle';
-import { exportImage, exportFile, isWeChat, nativeShare } from '../core/shareEnv';
+import { exportImage, exportFile, isWeChat, nativeShare, canShareFiles, shareAvailable } from '../core/shareEnv';
 import { listTrips, loadTripFull } from '../core/store';
 import { prepareMap } from '../core/mapPaint';
 import { routePlaceNames } from '../core/shareInfo';
@@ -156,13 +156,9 @@ export function createExportView(getRecordMap: () => any, navigate = () => {}) {
   }
   async function shareMedia(blob, filename, kind) {
     const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
-    if (navigator.share && navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ title: curFull?.trip.name || t('app.name'), text: t('app.tagline'), files: [file] });
-        return;
-      } catch (e) {
-        if (e?.name === 'AbortError') return;
-      }
+    if (canShareFiles([file])) {
+      const shared = await nativeShare({ title: curFull?.trip.name || t('app.name'), text: t('app.tagline'), files: [file] });
+      if (shared) return;
     }
     if (kind === 'image' && window.ClipboardItem && navigator.clipboard?.write) {
       try {
@@ -338,7 +334,7 @@ export function createExportView(getRecordMap: () => any, navigate = () => {}) {
           el('div', { class: 'hint' }, '👆 ' + t('export.wechatHint'))),
         footer: [el('button', { class: 'btn ghost', onclick: () => m.close() }, t('common.close'))]
       });
-    } else {
+    } else if (r.mode === 'download' || r.mode === 'shared') {
       toast(t('export.exported'), 'ok');
     }
   };
@@ -581,10 +577,10 @@ export function createExportView(getRecordMap: () => any, navigate = () => {}) {
       }
     }
   };
-  vDlBtn.onclick = () => {
+  vDlBtn.onclick = async () => {
     if (!videoBlob) return;
-    exportFile(videoBlob, `roametch-video-${Date.now()}.${videoExt}`);
-    toast(t('export.exported'), 'ok');
+    const result = await exportFile(videoBlob, `roametch-video-${Date.now()}.${videoExt}`);
+    if (result === 'downloaded' || result === 'shared') toast(t('export.exported'), 'ok');
   };
   const videoCard = el('div', { class: 'card' },
     el('h3', {}, icon('play', 18), t('export.video')),
@@ -623,8 +619,8 @@ export function createExportView(getRecordMap: () => any, navigate = () => {}) {
       const pointCount = f.segments.reduce((sum, segment) => sum + segment.points.length, 0);
       const text = pointCount > 100_000 ? await buildGPXAsync(f) : buildGPX(f);
       if (!requireCurrentSnapshot(result.snapshot)) return;
-      exportFile(new Blob([text], { type: 'application/gpx+xml' }), `${f.trip.name || 'trip'}.gpx`);
-      toast(t('export.exported'), 'ok');
+      const exportResult = await exportFile(new Blob([text], { type: 'application/gpx+xml' }), `${f.trip.name || 'trip'}.gpx`);
+      if (exportResult === 'downloaded' || exportResult === 'shared') toast(t('export.exported'), 'ok');
     }),
     fileBtn(t('export.geojson'), t('export.geojsonHint'), async () => {
       const result = await croppedFull();
@@ -633,8 +629,8 @@ export function createExportView(getRecordMap: () => any, navigate = () => {}) {
       const pointCount = f.segments.reduce((sum, segment) => sum + segment.points.length, 0);
       const geo = pointCount > 100_000 ? await buildGeoJSONAsync(f) : buildGeoJSON(f);
       if (!requireCurrentSnapshot(result.snapshot)) return;
-      exportFile(new Blob([JSON.stringify(geo, null, 1)], { type: 'application/geo+json' }), `${f.trip.name || 'trip'}.geojson`);
-      toast(t('export.exported'), 'ok');
+      const exportResult = await exportFile(new Blob([JSON.stringify(geo, null, 1)], { type: 'application/geo+json' }), `${f.trip.name || 'trip'}.geojson`);
+      if (exportResult === 'downloaded' || exportResult === 'shared') toast(t('export.exported'), 'ok');
     }),
     fileBtn(t('export.kml'), t('export.kmlHint'), async () => {
       const result = await croppedFull();
@@ -643,8 +639,8 @@ export function createExportView(getRecordMap: () => any, navigate = () => {}) {
       const pointCount = f.segments.reduce((sum, segment) => sum + segment.points.length, 0);
       const kml = pointCount > 100_000 ? await buildKMLAsync(f) : buildKML(f);
       if (!requireCurrentSnapshot(result.snapshot)) return;
-      exportFile(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }), `${f.trip.name || 'trip'}.kml`);
-      toast(t('export.exported'), 'ok');
+      const exportResult = await exportFile(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }), `${f.trip.name || 'trip'}.kml`);
+      if (exportResult === 'downloaded' || exportResult === 'shared') toast(t('export.exported'), 'ok');
     })
   );
 
@@ -710,8 +706,8 @@ export function createExportView(getRecordMap: () => any, navigate = () => {}) {
       });
       if (!requireCurrentSnapshot(generating)) return;
       if (size > 1_500_000) toast(t('export.htmlWarn', { size: (size / 1048576).toFixed(1) + 'MB' }), 'warn', 4000);
-      exportFile(new Blob([html], { type: 'text/html' }), `${full.trip.name || 'trip'}.html`);
-      toast(`${t('export.exported')} · ${(size / 1024).toFixed(0)} KB${photos ? ` · ${photos} ${t('wp.photos')}` : ''}`, 'ok');
+      const result = await exportFile(new Blob([html], { type: 'text/html' }), `${full.trip.name || 'trip'}.html`);
+      if (result === 'downloaded' || result === 'shared') toast(`${t('export.exported')} · ${(size / 1024).toFixed(0)} KB${photos ? ` · ${photos} ${t('wp.photos')}` : ''}`, 'ok');
     } catch (e) {
       if (destroyed) return;
       if (generating ? !isSnapshotCurrent(generating) : appState.activeTripId !== startId || outputVersion !== startVersion) notifyStale();
@@ -801,7 +797,7 @@ export function createExportView(getRecordMap: () => any, navigate = () => {}) {
     }
   };
   const shareBtn = el('button', { class: 'btn sm' }, icon('share', 14), t('export.shareNative'));
-  shareBtn.style.display = navigator.share ? '' : 'none';
+  shareBtn.style.display = shareAvailable() ? '' : 'none';
   shareBtn.onclick = async () => {
     const loaded = await reloadCurrentTrip();
     if (!loaded || !requireCurrentSnapshot(loaded)) return;

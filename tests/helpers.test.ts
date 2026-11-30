@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/core/i18n', () => ({ t: (key: string) => key }));
 vi.mock('../src/core/events', () => ({ on: vi.fn() }));
 
-import { modal } from '../src/ui/helpers';
+import { filePicker, filePickerMulti, modal } from '../src/ui/helpers';
 
 beforeEach(() => {
   document.body.innerHTML = '';
@@ -14,6 +14,49 @@ beforeEach(() => {
 afterEach(() => {
   document.querySelectorAll('.modal-backdrop').forEach((node) => node.remove());
   vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('file pickers', () => {
+  it('resolves a selected file and removes the temporary input', async () => {
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+    const pending = filePicker('image/*', 'environment');
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File(['photo'], 'photo.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(input, 'files', { value: [file] });
+
+    input.dispatchEvent(new Event('change'));
+
+    await expect(pending).resolves.toBe(file);
+    expect(input.accept).toBe('image/*');
+    expect(input.getAttribute('capture')).toBe('environment');
+    expect(input.isConnected).toBe(false);
+  });
+
+  it('resolves cancellation without treating it as an empty selection', async () => {
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+    const pending = filePicker('image/*');
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+
+    input.dispatchEvent(new Event('cancel'));
+
+    await expect(pending).resolves.toBeNull();
+    expect(input.isConnected).toBe(false);
+  });
+
+  it('returns every selected file for multi-file import', async () => {
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+    const pending = filePickerMulti('.gpx,.zip');
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const files = [new File(['one'], 'one.gpx'), new File(['two'], 'two.zip')];
+    Object.defineProperty(input, 'files', { value: files });
+
+    input.dispatchEvent(new Event('change'));
+
+    await expect(pending).resolves.toEqual(files);
+    expect(input.multiple).toBe(true);
+    expect(input.isConnected).toBe(false);
+  });
 });
 
 describe('modal accessibility', () => {

@@ -586,7 +586,8 @@ export function createStoryView(navigate, { embedded = false } = {}) {
             }
           });
           const name = (storyTitle(full.trip, story) || 'trip').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 42);
-          exportFile(new Blob([html], { type: 'text/html' }), `roametch-story-${name}.html`);
+          const result = await exportFile(new Blob([html], { type: 'text/html' }), `roametch-story-${name}.html`);
+          if (result !== 'downloaded' && result !== 'shared') return;
           m.close();
           toast(t('story.exportDone'), 'ok');
         } catch (error) {

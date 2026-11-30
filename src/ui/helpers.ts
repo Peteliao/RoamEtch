@@ -255,20 +255,37 @@ export function promptModal({ title, label, value = '', placeholder = '', hint =
   });
 }
 
-export function filePicker(accept = '*/*') {
-  return new Promise<File | null>((resolve) => {
+export function filePicker(accept = '*/*', capture?: 'user' | 'environment') {
+  return new Promise<File | null>((resolve, reject) => {
     const input = el('input', { type: 'file', accept, style: { display: 'none' } });
-    input.addEventListener('change', () => { resolve(input.files?.[0] || null); input.remove(); });
+    if (capture) input.setAttribute('capture', capture);
+    let settled = false;
+    const finish = (file: File | null) => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      resolve(file);
+    };
+    input.addEventListener('change', () => finish(input.files?.[0] || null));
+    input.addEventListener('cancel', () => finish(null));
     document.body.append(input);
-    input.click();
+    try { input.click(); } catch (error) { input.remove(); reject(error); }
   });
 }
 
 export function filePickerMulti(accept = '*/*') {
-  return new Promise<File[]>((resolve) => {
+  return new Promise<File[]>((resolve, reject) => {
     const input = el('input', { type: 'file', accept, multiple: true, style: { display: 'none' } });
-    input.addEventListener('change', () => { resolve(Array.from(input.files || [])); input.remove(); });
+    let settled = false;
+    const finish = (files: File[]) => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      resolve(files);
+    };
+    input.addEventListener('change', () => finish(Array.from(input.files || [])));
+    input.addEventListener('cancel', () => finish([]));
     document.body.append(input);
-    input.click();
+    try { input.click(); } catch (error) { input.remove(); reject(error); }
   });
 }

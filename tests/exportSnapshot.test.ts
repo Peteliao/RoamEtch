@@ -59,6 +59,8 @@ vi.mock('../src/core/shareEnv', () => ({
   exportImage: vi.fn(),
   exportFile: mocks.exportFile,
   isWeChat: () => false,
+  shareAvailable: () => !!navigator.share,
+  canShareFiles: () => navigator.canShare?.({ files: [] }) === true,
   nativeShare: vi.fn()
 }));
 vi.mock('../src/core/store', () => ({ listTrips: mocks.listTrips, loadTripFull: mocks.loadTripFull }));

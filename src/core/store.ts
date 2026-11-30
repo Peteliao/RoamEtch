@@ -163,7 +163,7 @@ function isValidTrackPoint(point) {
     && Math.abs(point.lat) <= 90 && Math.abs(point.lon) <= 180;
 }
 
-export async function appendPoints(segmentId, tripId, points, { allowUnpublished = false }: { allowUnpublished?: boolean } = {}) {
+export async function appendPoints(segmentId, tripId, points, { allowUnpublished = false, nativeCursor = null }: { allowUnpublished?: boolean; nativeCursor?: number | null } = {}) {
   if (!points.length) return;
   await db.transaction('rw', [db.trackChunks, db.segments, ...(allowUnpublished ? [] : [db.trips])], async () => {
     const last = await segmentChunkRange(segmentId).last();
@@ -184,9 +184,15 @@ export async function appendPoints(segmentId, tripId, points, { allowUnpublished
     if (allowUnpublished) return;
     const trip = await db.trips.get(tripId);
     await updateTrip(tripId, {
-      ...(trip?.reportedDistance != null ? { reportedDistance: null } : {})
+      ...(trip?.reportedDistance != null ? { reportedDistance: null } : {}),
+      ...(nativeCursor != null ? { nativeLogCursor: nativeCursor } : {})
     });
   });
+}
+
+export async function updateNativeLogCursor(tripId, cursor) {
+  if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error('invalid-native-log-cursor');
+  await db.transaction('rw', db.trips, () => db.trips.update(tripId, { nativeLogCursor: cursor }));
 }
 
 export async function loadTripTrack(tripId, knownTrip = null, { cooperative = true }: { cooperative?: boolean } = {}) {

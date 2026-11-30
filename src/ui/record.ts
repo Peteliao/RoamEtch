@@ -4,6 +4,7 @@ import { get, set } from '../core/settings';
 import { languageTag } from '../core/language';
 import { on, emit } from '../core/events';
 import { rec, startRecording, pauseRecording, resumeRecording, stopRecording, continueTrip, findRecoverableTrip, retryGeolocation, setRecordingActivity, flushBuffer } from '../core/recorder';
+import { locationAdapter } from '../core/location';
 import { armKeepAlive, disarmKeepAlive, isKeepAliveActive } from '../core/keepalive';
 import { requestWakeLock, releaseWakeLock } from '../core/wakelock';
 import { setThemeColorOverride, setThemeModeOverride } from '../core/theme';
@@ -979,19 +980,16 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   }
 
   function locateCameraFix() {
-    if (!navigator.geolocation) return Promise.resolve(null);
+    if (!locationAdapter.isAvailable()) return Promise.resolve(null);
     if (Date.now() < cameraFixMissUntil) return Promise.resolve(null);
     if (cameraFixRequest) return cameraFixRequest;
-    cameraFixRequest = new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition((pos) => {
-        const c = pos.coords;
-        const fresh = Date.now() - (pos.timestamp || Date.now()) <= 20_000;
-        const valid = fresh && Number.isFinite(c.latitude) && Number.isFinite(c.longitude)
-          && Math.abs(c.latitude) <= 90 && Math.abs(c.longitude) <= 180
-          && (!Number.isFinite(c.accuracy) || c.accuracy <= 200);
-        resolve(valid ? { lat: c.latitude, lon: c.longitude, alt: c.altitude ?? null, acc: c.accuracy ?? null } : null);
-      }, () => resolve(null), { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 });
-    }).then((fix) => {
+    cameraFixRequest = locationAdapter.getCurrentPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 }).then((fix) => {
+      const fresh = Date.now() - fix.t <= 20_000;
+      const valid = fresh && Number.isFinite(fix.lat) && Number.isFinite(fix.lon)
+        && Math.abs(fix.lat) <= 90 && Math.abs(fix.lon) <= 180
+        && (!Number.isFinite(fix.acc) || fix.acc <= 200);
+      return valid ? { lat: fix.lat, lon: fix.lon, alt: fix.alt, acc: fix.acc } : null;
+    }).catch(() => null).then((fix) => {
       cameraFixRequest = null;
       if (!fix) cameraFixMissUntil = Date.now() + 5_000;
       return fix;
@@ -1148,7 +1146,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     return true;
   }
   function locateOnce(opts: any = {}) {
-    if (!navigator.geolocation || destroyed) return;
+    if (!locationAdapter.isAvailable() || destroyed) return;
     if (locatePending) {
       if (opts.allowPowerLock) locateAllowPowerLock = true;
       if (opts.follow) locateFollowPending = true;
@@ -1163,17 +1161,18 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     locateFreshRequested = !!opts.fresh;
     locateFreshPending = false;
     permissionRecoveryPending = false;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
+    locationAdapter.getCurrentPosition(
+      { enableHighAccuracy: true, maximumAge: locateFreshRequested ? 0 : 20000, timeout: 15000 }
+    ).then(
+      (fix) => {
         if (!settleLocate(seq)) return;
         if (!map || map.destroyed || !canRefreshIdleLocation(locateAllowPowerLock)) return;
         lastLocateAt = Date.now();
         rec.permissionDenied = false;
         rec.geoError = null;
-        const c = pos.coords;
-        updateWeatherLocation(c.latitude, c.longitude);
-        map.updatePosition(c.latitude, c.longitude, c.accuracy, c.heading);
-        if (!locateAllowPowerLock) map.flyTo(c.latitude, c.longitude, Math.max(map.map.getZoom(), 15));
+        updateWeatherLocation(fix.lat, fix.lon);
+        map.updatePosition(fix.lat, fix.lon, fix.acc, fix.heading);
+        if (!locateAllowPowerLock) map.flyTo(fix.lat, fix.lon, Math.max(map.map.getZoom(), 15));
         if (locateFollowPending) { map.setFollow(true); followBtn.classList.add('active'); }
         renderBanners();
       },
@@ -1181,8 +1180,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
         if (!settleLocate(seq)) return;
         if (!canRefreshIdleLocation(locateAllowPowerLock)) return;
         if (err.code === 1) { rec.permissionDenied = true; renderBanners(); }
-      },
-      { enableHighAccuracy: true, maximumAge: locateFreshRequested ? 0 : 20000, timeout: 15000 }
+      }
     );
   }
 

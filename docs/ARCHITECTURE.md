@@ -3,7 +3,8 @@
 RoamEtch is a static, local-first TypeScript PWA. There is no application server,
 account system, cloud trip library, or analytics endpoint. The production artifact
 is a folder of static files (`dist/`) that can be hosted on GitHub Pages, nginx, or
-any static host.
+any static host. An optional Capacitor shell packages a separate `dist-app/` build
+for Android/iOS; see [Native shell](NATIVE_SHELL.md).
 
 RoamEtch 是纯静态、本地优先的 TypeScript PWA，没有业务后端、账号体系、云端行程库
 或统计上报。构建产物是可部署到任意静态托管的 `dist/`。
@@ -49,6 +50,8 @@ Key principles:
 | `src/core/routeRepository.ts` | Route loading/summary/segment boundary; preserves the optional-argument call shape used by lightweight mocks. |
 | `src/core/syncDataRepository.ts` | Page-wise `SyncDataRepository` over trips, segments, media, track chunks, and waypoints. |
 | `src/core/recorder.ts` | GPS watch, fix validation, gap segmentation, incremental persistence, live stats, wake lock and keep-alive. |
+| `src/core/location.ts` | Unified web/native location adapter, one native background service with subscriber reference counting, staged permissions, and durable native-log backlog recovery. |
+| `src/core/runtimeSecurity.ts` | Cached secure-context, WebCrypto, and AES-GCM self-check used to disable encrypted meetup and backup explicitly when unavailable. |
 | `src/worker/compute.worker.ts`, `computeTasks.ts` | Shared compute workers and the pure task dispatcher: statistics, splits, simplification, coordinate transforms, cleanup/repair previews, GPX/GeoJSON/KML export, streamed GPX import, heatmaps, track comparison, annual reports, profile resampling, and backup archives. |
 | `src/core/workerBridge.ts` | Worker pool/fallback, per-task cancellation, dedicated abortable workers, transferables, idle release, session tokens, and GPX streaming with acknowledgements. |
 | `src/ui/map.ts` | MapLibre setup, region-specific raster styles, tile providers, and GCJ-02 render adapter. |
@@ -80,7 +83,7 @@ Key principles:
 | `src/core/privacy.ts` | Start/end privacy cropping, sensitive waypoint hiding, EXIF stripping. |
 | `src/core/gpx.ts`, `batch.ts`, `shareLink.ts`, `htmlExport.ts` | File, batch, compact-link, and standalone HTML formats. |
 | `src/core/region.ts`, `providers.ts`, `coords.ts` | Service routing and China/global map adaptation. |
-| `vite.config.ts` | PWA manifest, Workbox precache, bounded map-tile caches, chunk splitting. |
+| `vite.config.ts` | Web PWA manifest, Workbox precache, bounded map-tile caches, chunk splitting; `app` mode omits the PWA plugin for the native shell. |
 | `relay/` | Optional minimal WebSocket blind relay, deployed separately. |
 
 ## Data model

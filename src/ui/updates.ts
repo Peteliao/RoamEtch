@@ -167,8 +167,27 @@ async function registerUpdates() {
   }
 }
 
+async function disableNativeUpdates() {
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((entry) => entry.unregister()));
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((key) => caches.delete(key)));
+    }
+  } catch (error) {
+    console.warn('native service worker cleanup failed', error);
+  }
+}
+
 export function initUpdates() {
-  if (initialized || !('serviceWorker' in navigator) || !import.meta.env.PROD) return;
+  if (initialized) return;
+  if (import.meta.env.MODE === 'app') {
+    initialized = true;
+    if ('serviceWorker' in navigator) void disableNativeUpdates();
+    return;
+  }
+  if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return;
   initialized = true;
   on('recstatus:changed', () => {
     refresh();

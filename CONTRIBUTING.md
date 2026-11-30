@@ -20,11 +20,16 @@ npm test           # Vitest unit tests
 npm run test:e2e   # Playwright smoke tests (run npm run test:e2e:install once)
 npm run test:offline # production-build offline export tests
 npm run test:memory # 20k-point Chromium memory regression budgets
-npm run build      # typecheck + production build (dist/)
+npm run build      # typecheck + production Web/PWA build (dist/)
+npm run build:app  # typecheck + native-shell web assets (dist-app/, no PWA)
 npm run preview    # preview the production build
 npm run verify:ios-evidence # physical-iPhone release evidence (pending until captured)
 npm run promo:webp # regenerate the animated README demos
 ```
+
+The optional Capacitor native shell uses the separate `dist-app/` build. See
+[docs/NATIVE_SHELL.md](docs/NATIVE_SHELL.md) for Android/iOS setup, permission
+staging, background-location limits, safe-area checks, and free Apple signing.
 
 The relay template is a separate npm package:
 

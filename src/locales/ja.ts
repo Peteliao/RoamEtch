@@ -26,6 +26,15 @@ const ja = {
     migrationRollbackBlocked: '別のタブまたはブラウザー拡張機能が自動移行ロールバックをブロックしています。検証済みリカバリデータベースとリカバリポイントは保持されています。',
     migrationRollbackFailed: '自動移行ロールバックを検証できませんでした。リカバリポイントと一時リカバリデータベースは保持されています。'
   },
+  security: {
+    title: '安全な暗号化を利用できません',
+    insecureContext: '現在のページは安全なコンテキストではありません。暗号化されたライブチームと暗号化バックアップは無効です。記録、軌跡分析、暗号化していないエクスポートは引き続き利用できます。HTTPS または公式ネイティブアプリを使用してください。',
+    webCryptoUnavailable: 'この環境では WebCrypto を利用できません。暗号化されたライブチームと暗号化バックアップは無効です。記録、軌跡分析、暗号化していないエクスポートは引き続き利用できます。',
+    aesGcmUnavailable: 'この環境の WebCrypto は AES-GCM の往復チェックに失敗しました。暗号化されたライブチームと暗号化バックアップは無効です。記録、軌跡分析、暗号化していないエクスポートは引き続き利用できます。',
+    meetDisabled: '安全な暗号化に対応していないため、暗号化されたチームは無効です。',
+    backupEncryptionDisabled: '安全な暗号化を利用できないため、暗号化バックアップは無効です。暗号化していないエクスポートは利用できます。',
+    action: 'わかりました'
+  },
   tabs: { record: '記録', meet: 'チーム', trips: '行程', analysis: '分析', export: '共有', settings: '設定' },
   common: {
     ok: 'OK', cancel: 'キャンセル', save: '保存', delete: '削除', edit: '編集', close: '閉じる',
@@ -83,6 +92,8 @@ const ja = {
     errBusy: '別のアプリがカメラを使用中です',
     errGeneric: 'Webカメラを起動できませんでした',
     errHint: 'カメラへのアクセスを許可して再試行してください。アプリ内カメラは画面を前面に保ち、GPSを維持します',
+    errNativeHint: 'アプリ内カメラを起動できませんでした。カメラ権限を確認するか、システムカメラを使用してください。撮影後は自動で読み込まれます',
+    useSystemCamera: 'システムカメラを使う',
     lockCountdown: '保存しました · {{s}}秒後に画面を消灯',
     lockNow: '今すぐロック',
     lens: 'レンズを選択',
@@ -1053,6 +1064,7 @@ const ja = {
     posterVectorFallback: 'ベースマップのCORSがブロックまたはオフライン — ベクター代替を使用しました',
     wechatHint: '画像を長押しして保存',
     wechatFileHint: 'WeChatはファイルのダウンロードをブロックします — 右上メニューから外部ブラウザで開いてください',
+    nativeFailed: '書き出しに失敗しました。再試行するか、空き容量を確認してください',
     openInBrowser: 'ヒント：右上の⋯ → ブラウザで開く',
     gpx: 'GPX軌跡', gpxHint: 'WGS-84標準 — Strava / Garmin対応',
     geojson: 'GeoJSON', geojsonHint: 'WGS-84 · RFC 7946', kml: 'KML', kmlHint: 'Google Earth',
@@ -1547,6 +1559,11 @@ const ja = {
     storagePersistence: '永続ストレージ', storagePersisted: '有効', storageNotPersisted: '無効', storagePersistUnsupported: '未対応・利用不可',
     storagePersist: '永続ストレージを要求', storagePersistHint: '空き容量が少ないときのブラウザによるデータ削除リスクを下げます。完全バックアップの代わりにはなりません。',
     storagePersistOk: '永続ストレージを有効にしました', storagePersistFail: '永続ストレージを有効にできませんでした。定期的にバックアップしてください',
+    nativeBackupTitle: 'アプリデータの保護に関する注意',
+    nativeBackupHint: 'アプリ内のデータはこの端末に保存されており、バックアップではありません。システムによる削除や端末の紛失に備え、定期的に暗号化バックアップを書き出してください。',
+    nativeBackupAction: '暗号化バックアップへ',
+    nativeStorageOk: '起動時の保存読み書き確認は成功しました。長期保持はシステムに依存します。',
+    nativeStorageRisk: '保存確認がすべて成功しないか、永続ストレージが無効です。暗号化バックアップを直ちに作成してください。',
     healthIdle: '保存領域の健全性：未確認', healthCheck: '保存領域の整合性を確認', healthChecking: '確認中…',
     healthCancel: '確認をキャンセル', healthCancelled: '確認をキャンセルしました。データは変更されていません',
     healthProgress: '{{phase}}を確認中：{{n}}行を処理',
@@ -1874,7 +1891,9 @@ const ja = {
     wakeLockFail: '画面消灯防止を利用できません',
     pointFiltered: '外れ値を除外しました', saved: '保存しました',
     workerBusy: 'バックグラウンドで計算中…', copied: 'クリップボードにコピーしました',
-    copyFail: 'コピーに失敗しました — 手動でコピーしてください', downloadBlocked: 'ダウンロードがブロックされました — 長押しで保存するかブラウザで開いてください'
+    copyFail: 'コピーに失敗しました — 手動でコピーしてください', downloadBlocked: 'ダウンロードがブロックされました — 長押しで保存するかブラウザで開いてください',
+    nativeNotificationDenied: '通知が許可されていません。前景サービスの通知は表示されない場合がありますが、記録は続行できます。',
+    nativeBackgroundDenied: 'バックグラウンド位置情報が許可されていません。前景でのみ記録でき、ロックやバックグラウンド化で停止する場合があります。'
   },
   units: { km: 'km', m: 'm', kmh: 'km/h', mph: 'mph', minKm: '/km', minMi: '/mi', ft: 'ft', mi: 'mi' }
 };

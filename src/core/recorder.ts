@@ -21,6 +21,7 @@ import {
 } from './gpsQuality';
 import { migrateLegacyKey } from './storageKeys';
 import { computeStatsSummaryAsync } from './workerBridge';
+import { locationAdapter } from './location';
 
 const GAP_TIME = 5 * 60_000;   // > 5 min → new segment
 const MOTION_HISTORY_MS = 120_000;
@@ -104,6 +105,9 @@ let lastWatchRestart = 0;
 let fixChain = Promise.resolve();
 let suspendFixIngest = false;
 let stopPromise = null;
+let nativeCursor = 0;
+let pendingNativeCursor: number | null = null;
+let nativeDrainPromise: Promise<number> | null = null;
 
 
 function freshLive() {
@@ -311,7 +315,7 @@ export async function startRecording({ tripId = null, name = '', activity = null
   let started = false;
   try {
     if (!simulated) {
-      if (!navigator.geolocation) {
+      if (!locationAdapter.isAvailable()) {
         rec.permissionDenied = true;
         rec.geoError = 'denied';
         emit('recorder:geoerror', { code: 'denied' });
@@ -347,6 +351,12 @@ export async function startRecording({ tripId = null, name = '', activity = null
     }
     rec.tripId = trip.id;
     rec.tripActivity = trip.activity || 'auto';
+    nativeCursor = Number.isSafeInteger(trip.nativeLogCursor) && trip.nativeLogCursor >= 0 ? trip.nativeLogCursor : 0;
+    if (!simulated && locationAdapter.isNative() && createdTripId) {
+      await locationAdapter.clearNativeLog();
+      nativeCursor = 0;
+      await store.updateTrip(trip.id, { nativeLogCursor: 0 });
+    }
     rec.startedAt = Date.now();
     rec.live = freshLive();
     rec.lastPoint = null;
@@ -380,7 +390,7 @@ export async function startRecording({ tripId = null, name = '', activity = null
     throw e;
   } finally {
     if (!started) {
-      stopWatch();
+      await stopWatch();
       stopTick();
       stopQualityMonitoring();
       releaseWakeLock();
@@ -424,36 +434,46 @@ function onGeoError(err) {
   scheduleGeoRetry();
 }
 
-function onGeoPosition(pos) {
+function onGeoPosition(fix) {
   if (rec.status !== 'recording' || rec.simulated) return;
+  rec.lastFixWall = Date.now();
   clearGeoRetry();
   if (rec.geoError && rec.geoError !== 'denied') {
     rec.geoError = null;
     emit('recorder:geoerror', { code: null });
   }
-  handleFix({
-    lat: pos.coords.latitude, lon: pos.coords.longitude,
-    acc: pos.coords.accuracy, alt: pos.coords.altitude, altAcc: pos.coords.altitudeAccuracy,
-    speed: pos.coords.speed, heading: pos.coords.heading, t: pos.timestamp || Date.now()
-  });
+  if (fix.source !== 'web') {
+    void drainNativeBacklog();
+    return;
+  }
+  handleFix(fix);
 }
 
 function startWatch() {
-  if (!navigator.geolocation) {
+  if (!locationAdapter.isAvailable()) {
     rec.permissionDenied = true;
     rec.geoError = 'denied';
     emit('recorder:geoerror', { code: 'denied' });
     emit('recorder:denied');
     return false;
   }
-  stopWatch();
+  if (locationAdapter.isNative() && watchId != null) return true;
+  if (!locationAdapter.isNative()) stopWatch();
   const epoch = watchEpoch;
   try {
-    watchId = navigator.geolocation.watchPosition(
-      (pos) => { if (epoch === watchEpoch) onGeoPosition(pos); },
-      (err) => { if (epoch === watchEpoch) onGeoError(err); },
-      watchOptions()
-    );
+    watchId = locationAdapter.watch({
+      background: true,
+      log: true,
+      options: watchOptions(),
+      onPosition: (fix) => { if (epoch === watchEpoch) onGeoPosition(fix); },
+      onError: (error) => { if (epoch === watchEpoch) onGeoError(error); },
+      onNativeActivity: () => { if (epoch === watchEpoch) void drainNativeBacklog(); },
+      onResume: () => {
+        if (epoch !== watchEpoch) return;
+        rec.lastFixWall = Date.now();
+        void drainNativeBacklog();
+      }
+    });
     lastWatchRestart = Date.now();
     return true;
   } catch (e) {
@@ -466,19 +486,24 @@ function startWatch() {
 
 /** One immediate high-accuracy fix, mainly to wake iOS after a lock/suspension. */
 function locateNow() {
-  if (rec.simulated || rec.status !== 'recording' || !navigator.geolocation) return;
+  if (rec.simulated || rec.status !== 'recording') return;
+  if (locationAdapter.isNative()) {
+    rec.lastFixWall = Date.now();
+    void drainNativeBacklog();
+    return;
+  }
+  if (!locationAdapter.isAvailable()) return;
   const epoch = watchEpoch;
-  navigator.geolocation.getCurrentPosition(
-    (pos) => { if (epoch === watchEpoch) onGeoPosition(pos); },
-    () => { /* watchPosition error path owns the UI state */ },
-    { ...watchOptions(), maximumAge: 0 }
+  locationAdapter.getCurrentPosition({ ...watchOptions(), maximumAge: 0 }).then(
+    (fix) => { if (epoch === watchEpoch) onGeoPosition(fix); },
+    () => { /* watchPosition error path owns the UI state */ }
   );
 }
 
 /** Re-arm after a signal error or a suspended PWA. */
 export function retryGeolocation() {
   if (rec.simulated || rec.status !== 'recording') return;
-  if (!navigator.geolocation) {
+  if (!locationAdapter.isAvailable()) {
     rec.permissionDenied = true;
     rec.geoError = 'denied';
     clearGeoRetry();
@@ -489,6 +514,11 @@ export function retryGeolocation() {
   }
   geoRetryTimer = clearTimer(geoRetryTimer);
   rec.lastFixWall = Date.now();
+  if (locationAdapter.isNative()) {
+    void locationAdapter.heal();
+    void drainNativeBacklog();
+    return;
+  }
   armResumeBreak();
   if (!startWatch()) {
     scheduleGeoRetry();
@@ -497,16 +527,18 @@ export function retryGeolocation() {
   locateNow();
 }
 
-function stopWatch() {
+function stopWatch(): Promise<void> {
   watchEpoch++;
   if (watchId != null) {
-    try { navigator.geolocation?.clearWatch(watchId); } catch { /* already gone */ }
+    const id = watchId;
     watchId = null;
+    return locationAdapter.clearWatch(id);
   }
+  return Promise.resolve();
 }
 
 function armResumeBreak() {
-  if (rec.simulated || rec.status !== 'recording') return;
+  if (rec.simulated || rec.status !== 'recording' || locationAdapter.isNative()) return;
   if (!rec.lastFixT || Date.now() - rec.lastFixT > RESUME_BREAK_MS) {
     breakOnNextFix = true;
     forceAccLimit = Math.min(get('accuracyLimit'), 30);
@@ -527,10 +559,44 @@ export function setRecordingActivity(activity) {
 
 
 /** Serialized fix pipeline — callbacks can overlap, but fixes must land in order. */
-export function handleFix(fix) {
+export function handleFix(fix): Promise<void> {
   const run = fixChain.then(() => processFix(fix));
   fixChain = run.catch((e) => console.error('fix failed', e));
   return run;
+}
+
+export function drainNativeBacklog(): Promise<number> {
+  if (!locationAdapter.isNative() || rec.status !== 'recording' || !rec.tripId) return Promise.resolve(0);
+  if (nativeDrainPromise) return nativeDrainPromise;
+  nativeDrainPromise = drainNativeBacklogLoop()
+    .catch((error) => { console.error('native location recovery failed', error); return -1; })
+    .finally(() => { nativeDrainPromise = null; });
+  return nativeDrainPromise;
+}
+
+async function drainNativeBacklogLoop() {
+  if (pendingPointCount() && !(await flushBuffer())) return -1;
+  let cursor = nativeCursor;
+  let drained = 0;
+  for (;;) {
+    const entries = await locationAdapter.readNativeLog(cursor, 100);
+    if (!entries.length) break;
+    for (const entry of entries) {
+      if (entry.id <= cursor) continue;
+      pendingNativeCursor = entry.id;
+      await handleFix(entry);
+      if (!(await flushBuffer())) return -1;
+      if (pendingNativeCursor != null) {
+        await store.updateNativeLogCursor(rec.tripId, entry.id);
+        pendingNativeCursor = null;
+      }
+      await locationAdapter.clearNativeLog(entry.id);
+      cursor = entry.id;
+      nativeCursor = cursor;
+      drained++;
+    }
+  }
+  return drained;
 }
 
 async function beginNewSegment(now, info, reasonKey) {
@@ -679,7 +745,7 @@ function acceptPoint(fix, now, acc, fixSpeed, activity, dist = 0, dt = 0, implie
 }
 
 async function processFix(fix) {
-  if (rec.status !== 'recording' || suspendFixIngest) return;
+  if (rec.status !== 'recording' || (suspendFixIngest && fix.source !== 'native-log')) return;
   qualityObservedFixes++;
   const arrival = Date.now();
   const rawT = Number(fix?.t);
@@ -697,8 +763,9 @@ async function processFix(fix) {
     return;
   }
 
-  // Cached/queued fixes from before a suspension must never rewind the track.
-  if ((rec.lastFixT && now <= rec.lastFixT) || arrival - now > STALE_FIX_MS) {
+  // Cached web fixes must not rewind the track. Native backlog is already ordered
+  // by its durable log cursor, so only adjacent point timestamps govern gaps.
+  if ((rec.lastFixT && now <= rec.lastFixT) || (fix.source !== 'native-log' && arrival - now > STALE_FIX_MS)) {
     qualityInvalidFixes++;
     refreshQuality();
     return;
@@ -824,7 +891,7 @@ function patchFlushedAlt(point) {
   patchFlushedAltitude(point._segmentId, point).catch(() => { /* non-critical */ });
 }
 
-export function flushBuffer() {
+export function flushBuffer(): Promise<boolean> {
   flushTimer = clearTimer(flushTimer);
   if (flushRunning) {
     flushAgain = true;
@@ -866,8 +933,11 @@ async function doFlush() {
   pts.forEach((p) => { p._flushed = true; p._segmentId = segId; });
   emitPersistence();
   try {
-    await store.appendPoints(segId, rec.tripId, pts.map(stripInternal));
+    await store.appendPoints(segId, rec.tripId, pts.map(stripInternal), {
+      nativeCursor: pendingNativeCursor
+    });
     inflight = null;
+    pendingNativeCursor = null;
     const pending = pendingPointCount();
     rec.saveState.error = pending >= MAX_PENDING_POINTS ? 'capacity' : null;
     rec.saveState.degraded = pending >= MAX_PENDING_POINTS;
@@ -971,6 +1041,54 @@ export async function recoverPendingSpill() {
     return 0;
   }
 }
+export async function recoverNativeBacklog() {
+  if (!locationAdapter.isNative()) return 0;
+  const trip = await findRecoverableTrip();
+  if (!trip) {
+    await locationAdapter.clearNativeLog();
+    return 0;
+  }
+  const full = await store.loadTripTrack(trip.id);
+  let segment = full.segments[full.segments.length - 1];
+  if (!segment) segment = await store.addSegment(trip.id);
+  const lastPoint = segment.points?.[segment.points.length - 1] || null;
+  nativeCursor = Number.isSafeInteger(trip.nativeLogCursor) && trip.nativeLogCursor >= 0 ? trip.nativeLogCursor : 0;
+  pendingNativeCursor = null;
+  buffer = [];
+  inflight = null;
+  suspendFixIngest = false;
+  breakOnNextFix = false;
+  forceAccLimit = 0;
+  anchorT = lastPoint?.t || 0;
+  altSmooth = lastPoint?.alt ?? null;
+  altRef = lastPoint?.alt ?? null;
+  rec.tripId = trip.id;
+  rec.segmentId = segment.id;
+  rec.status = 'recording';
+  rec.simulated = false;
+  rec.tripActivity = trip.activity || 'auto';
+  rec.startedAt = trip.createdAt || Date.now();
+  rec.live = freshLive();
+  rec.lastPoint = lastPoint;
+  rec.lastFixT = lastPoint?.t || 0;
+  rec.lastFixWall = Date.now();
+  rec.permissionDenied = false;
+  rec.geoError = null;
+  resetActivityAndQuality();
+  resetMotionFilter();
+  try {
+    return await drainNativeBacklog();
+  } finally {
+    rec.status = 'idle';
+    rec.tripId = null;
+    rec.segmentId = null;
+    rec.live = null;
+    rec.lastPoint = null;
+    rec.lastFixT = 0;
+    rec.quality = null;
+  }
+}
+
 function stripInternal(p) {
   const { _flushed, _segmentId, ...rest } = p;
   return rest;
@@ -1003,7 +1121,13 @@ export async function pauseRecording() {
   if (rec.status !== 'recording') return false;
   clearGeoRetry();
   suspendFixIngest = true;
-  if (!rec.simulated) stopWatch();
+  if (!rec.simulated) {
+    if (locationAdapter.isNative() && (await drainNativeBacklog()) < 0) {
+      suspendFixIngest = false;
+      return false;
+    }
+    await stopWatch();
+  }
   await fixChain.catch(() => {});
   if (!(await flushBuffer())) {
     suspendFixIngest = false;
@@ -1038,9 +1162,9 @@ export async function pauseRecording() {
   return true;
 }
 
-export async function resumeRecording() {
+export async function resumeRecording({ preserveNativeLog = false }: { preserveNativeLog?: boolean } = {}) {
   if (rec.status !== 'paused' || !rec.tripId) return false;
-  if (!rec.simulated && !navigator.geolocation) {
+  if (!rec.simulated && !locationAdapter.isAvailable()) {
     rec.permissionDenied = true;
     rec.geoError = 'denied';
     emit('recorder:geoerror', { code: 'denied' });
@@ -1072,6 +1196,10 @@ export async function resumeRecording() {
     rec.lastPoint = null;
     rec.live.segCount++;
     rec.status = 'recording';
+    if (!rec.simulated && locationAdapter.isNative() && !preserveNativeLog) {
+      nativeCursor = 0;
+      pendingNativeCursor = null;
+    }
     const resumeTime = Date.now();
     const openPause = qualityPausedSpans[qualityPausedSpans.length - 1];
     if (openPause && openPause.end == null) openPause.end = resumeTime;
@@ -1128,7 +1256,11 @@ async function doStopRecording() {
   if (rec.status === 'idle' || rec.status === 'finished') return null;
   clearGeoRetry();
   suspendFixIngest = true;
-  stopWatch();
+  if (!rec.simulated && locationAdapter.isNative() && (await drainNativeBacklog()) < 0) {
+    suspendFixIngest = false;
+    return null;
+  }
+  await stopWatch();
   stopTick();
   stopQualityMonitoring();
   await fixChain.catch(() => {});
@@ -1199,6 +1331,7 @@ export async function continueTrip(tripId) {
     rec.status = 'paused';
     rec.simulated = false;
     rec.tripActivity = trip.activity || 'auto';
+    nativeCursor = Number.isSafeInteger(trip.nativeLogCursor) && trip.nativeLogCursor >= 0 ? trip.nativeLogCursor : 0;
     rec.live = freshLive();
     resetActivityAndQuality();
     // rebuild live counters from stored data
@@ -1216,7 +1349,7 @@ export async function continueTrip(tripId) {
     const lastSeg = full.segments[full.segments.length - 1];
     const lastPt = lastSeg?.points[lastSeg.points.length - 1];
     if (lastPt) { rec.lastPoint = lastPt; rec.lastFixT = lastPt.t || 0; altSmooth = lastPt.alt; altRef = lastPt.alt; }
-    const ok = await resumeRecording();
+    const ok = await resumeRecording({ preserveNativeLog: true });
     if (!ok) releaseRecorderLock();
     return ok;
   } catch (e) {
@@ -1249,7 +1382,15 @@ document.addEventListener('visibilitychange', () => {
     const gapMs = now - hiddenAt;
     const silentMs = now - Math.max(hiddenAt, rec.lastFixT || 0);
     hiddenAt = 0;
-    if (rec.status === 'recording' && !rec.simulated) retryGeolocation();
+    if (rec.status === 'recording' && !rec.simulated) {
+      if (locationAdapter.isNative()) {
+        rec.lastFixWall = Date.now();
+        void locationAdapter.heal();
+        void drainNativeBacklog();
+      } else {
+        retryGeolocation();
+      }
+    }
     if (gapMs > BG_NOTICE_MS) {
       emit('recorder:background', { gapMs, silentMs, autoBreak: breakOnNextFix });
     }

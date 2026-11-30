@@ -28,6 +28,15 @@ const ko = {
     migrationRollbackBlocked: '다른 탭이나 브라우저 확장 프로그램이 자동 마이그레이션 롤백을 차단하고 있습니다. 검증된 복구 데이터베이스와 복구 지점이 유지되었습니다.',
     migrationRollbackFailed: '자동 마이그레이션 롤백을 검증할 수 없습니다. 복구 지점과 임시 복구 데이터베이스가 유지되었습니다.'
   },
+  security: {
+    title: '보안 암호화를 사용할 수 없음',
+    insecureContext: '현재 페이지는 안전한 컨텍스트가 아닙니다. 암호화된 실시간 팀과 암호화 백업이 비활성화되었습니다. 기록, 궤적 분석, 암호화하지 않은 내보내기는 계속 사용할 수 있습니다. HTTPS 또는 공식 네이티브 앱을 사용하세요.',
+    webCryptoUnavailable: '이 환경에서는 WebCrypto를 사용할 수 없습니다. 암호화된 실시간 팀과 암호화 백업이 비활성화되었습니다. 기록, 궤적 분석, 암호화하지 않은 내보내기는 계속 사용할 수 있습니다.',
+    aesGcmUnavailable: '이 환경의 WebCrypto가 AES-GCM 왕복 검증에 실패했습니다. 암호화된 실시간 팀과 암호화 백업이 비활성화되었습니다. 기록, 궤적 분석, 암호화하지 않은 내보내기는 계속 사용할 수 있습니다.',
+    meetDisabled: '안전한 암호화를 지원하지 않아 암호화된 팀이 비활성화되었습니다.',
+    backupEncryptionDisabled: '안전한 암호화를 사용할 수 없어 암호화 백업이 비활성화되었습니다. 암호화하지 않은 내보내기는 사용할 수 있습니다.',
+    action: '확인'
+  },
   tabs: { record: '기록', meet: '팀', trips: '여행', analysis: '분석', export: '공유', settings: '설정' },
   common: {
     ok: '확인', cancel: '취소', save: '저장', delete: '삭제', edit: '편집', close: '닫기',
@@ -85,6 +94,8 @@ const ko = {
     errBusy: '다른 앱에서 카메라를 사용 중입니다',
     errGeneric: '웹 카메라를 시작하지 못했습니다',
     errHint: '카메라 접근을 허용하고 다시 시도하세요. 앱 내 카메라는 GPS를 위해 화면을 전면에 유지합니다.',
+    errNativeHint: '앱 내 카메라를 시작하지 못했습니다. 카메라 권한을 확인하거나 시스템 카메라를 사용하세요. 촬영 후 자동으로 가져옵니다.',
+    useSystemCamera: '시스템 카메라 사용',
     lockCountdown: '저장됨 · {{s}}초 후 화면 꺼짐',
     lockNow: '지금 잠금',
     lens: '렌즈 선택',
@@ -1054,6 +1065,7 @@ const ko = {
     posterVectorFallback: '지도 CORS가 차단되었거나 오프라인이라 벡터 대체 모드를 사용했습니다',
     wechatHint: '이미지를 길게 눌러 저장하세요',
     wechatFileHint: '위챗이 파일 다운로드를 차단합니다. 오른쪽 위 메뉴에서 외부 브라우저로 여세요',
+    nativeFailed: '기기에서 내보내지 못했습니다. 다시 시도하거나 여유 저장 공간을 확인하세요',
     openInBrowser: '팁: 오른쪽 위 ⋯ → 브라우저에서 열기',
     gpx: 'GPX 경로', gpxHint: 'WGS-84 표준 — Strava / Garmin 호환',
     geojson: 'GeoJSON', geojsonHint: 'WGS-84 · RFC 7946', kml: 'KML', kmlHint: 'Google Earth',
@@ -1545,6 +1557,11 @@ const ko = {
     storagePersistence: '영구 저장', storagePersisted: '사용 중', storageNotPersisted: '사용 안 함', storagePersistUnsupported: '지원되지 않거나 사용할 수 없음',
     storagePersist: '영구 저장 요청', storagePersistHint: '공간이 부족할 때 브라우저가 데이터를 삭제할 위험을 줄입니다. 영구 저장은 전체 백업을 대신하지 않습니다.',
     storagePersistOk: '영구 저장을 사용했습니다', storagePersistFail: '영구 저장을 사용하지 못했습니다. 정기적으로 백업하세요',
+    nativeBackupTitle: '기기 데이터 안전 알림',
+    nativeBackupHint: '앱 데이터는 이 기기에 저장되며 백업과 같지 않습니다. 시스템 정리나 기기 분실에 대비해 정기적으로 암호화 백업을 내보내세요.',
+    nativeBackupAction: '암호화 백업으로 이동',
+    nativeStorageOk: '시작 시 저장 읽기/쓰기 검사를 통과했습니다. 장기 보관 여부는 시스템에 따라 달라집니다.',
+    nativeStorageRisk: '저장 검사를 모두 통과하지 못했거나 영구 저장이 꺼져 있습니다. 지금 암호화 백업을 만드세요.',
     healthIdle: '저장 공간 상태: 확인하지 않음', healthCheck: '저장 공간 무결성 확인', healthChecking: '확인하는 중…',
     healthCancel: '확인 취소', healthCancelled: '확인을 취소했습니다. 데이터는 변경되지 않았습니다',
     healthProgress: '{{phase}} 확인 중: 행 {{n}}개 처리',
@@ -1872,7 +1889,9 @@ const ko = {
     wakeLockFail: '화면 켜짐 유지를 사용할 수 없습니다',
     pointFiltered: '이상치 포인트를 필터링했습니다', saved: '저장했습니다',
     workerBusy: '백그라운드에서 계산하는 중…', copied: '클립보드에 복사했습니다',
-    copyFail: '복사에 실패했습니다. 직접 복사하세요', downloadBlocked: '다운로드가 차단되었습니다. 길게 눌러 저장하거나 브라우저에서 여세요'
+    copyFail: '복사에 실패했습니다. 직접 복사하세요', downloadBlocked: '다운로드가 차단되었습니다. 길게 눌러 저장하거나 브라우저에서 여세요',
+    nativeNotificationDenied: '알림 권한이 꺼져 있습니다. 포그라운드 서비스 알림이 표시되지 않을 수 있지만 기록은 계속할 수 있습니다.',
+    nativeBackgroundDenied: '백그라운드 위치 권한이 없습니다. 포그라운드에서만 기록되며 잠금 화면이나 백그라운드 전환 후 중단될 수 있습니다.'
   },
   units: { km: 'km', m: 'm', kmh: 'km/h', mph: 'mph', minKm: '/km', minMi: '/mi', ft: 'ft', mi: 'mi' }
 };

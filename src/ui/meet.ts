@@ -5,6 +5,7 @@ import { languageTag } from '../core/language';
 import { get, set } from '../core/settings';
 import { on } from '../core/events';
 import { meet, getMeetSnapshot, MEET_CHAT_MAX_LEN } from '../core/meet';
+import { getRuntimeSecurityResult } from '../core/runtimeSecurity';
 import { normalizeMeetInvite, isLegacyMeetCode, parseMeetLink } from '../core/meetLink';
 import { MEET_MARKER_TTL_OPTIONS, MEET_MARKER_TYPES, MEET_MARKER_LABEL_MAX } from '../core/meetCollab';
 import { fmtDistance, fmtDuration } from '../core/geo';
@@ -19,7 +20,7 @@ import { openQrScanner } from './qrScanner';
 import { CHAT_IMAGE_KEEP, readChatImageHeader } from '../core/chatImage';
 import { CHAT_VOICE_KEEP, CHAT_VOICE_MAX_DURATION_MS, ChatVoiceRecorder, chatVoiceBlob } from '../core/chatVoice';
 import { P2PTransferError } from '../core/webrtcTransfer';
-import { exportImage } from '../core/shareEnv';
+import { exportImage, nativeShare } from '../core/shareEnv';
 import { playChatNotificationSound, unlockChatNotificationSound } from '../core/chatNotify';
 
 const CHAT_EMOJIS = [
@@ -164,13 +165,15 @@ export function createMeetView(navigate) {
 
   function buildEmpty() {
     empty.innerHTML = '';
+    const securityBlocked = getRuntimeSecurityResult()?.ok === false;
     empty.append(el('div', { class: 'meet-empty-card' },
       el('div', { class: 'me-hero' }, icon('meet', 30)),
       el('h2', {}, t('meet.emptyTitle')),
       el('p', { class: 'meet-empty-copy' }, t('meet.emptyText')),
       el('div', { class: 'meet-empty-actions' },
-        el('button', { class: 'btn primary big block', onclick: openCreate }, icon('meet', 18), t('meet.create')),
-        el('button', { class: 'btn ghost big block', onclick: () => openJoin() }, icon('pin', 18), t('meet.join'))),
+        el('button', { class: 'btn primary big block', onclick: openCreate, disabled: securityBlocked }, icon('meet', 18), t('meet.create')),
+        el('button', { class: 'btn ghost big block', onclick: () => openJoin(), disabled: securityBlocked }, icon('pin', 18), t('meet.join'))),
+      securityBlocked ? el('div', { class: 'meet-safe-note' }, icon('warn', 15), t('security.meetDisabled')) : null,
       el('div', { class: 'meet-safe-note' }, icon('shield', 15), t('meet.expiryWarning')),
       el('div', { class: 'meet-safe-sub' }, `${relayLabel()} · ${t('meet.serverless')}`),
       el('button', { class: 'meet-settings-link', onclick: () => navigate('settings', 'relay') }, icon('settings', 14), t('meet.relaySettings'))
@@ -575,7 +578,7 @@ export function createMeetView(navigate) {
           if (result.mode === 'longpress') {
             image.src = result.dataUrl;
             toast(t('settings.promoLongPress'), 'warn');
-          } else toast(t('settings.promoDownloaded'), 'ok');
+          } else if (result.mode === 'download' || result.mode === 'shared') toast(t('settings.promoDownloaded'), 'ok');
         } catch {
           toast(t('camera.originalFail'), 'err');
         } finally {
@@ -1630,14 +1633,8 @@ export function createMeetView(navigate) {
     copyLinkBtn.onclick = () => copyText(s.link);
     const nativeBtn = el('button', { class: 'btn sm' }, icon('share', 14), t('meet.shareLink'));
     nativeBtn.onclick = async () => {
-      if (navigator.share) {
-        try {
-          await navigator.share({ title: t('meet.title'), text: t('meet.shareHint'), url: s.link });
-          return;
-        } catch (err: any) {
-          if (err?.name === 'AbortError') return;
-        }
-      }
+      const shared = await nativeShare({ title: t('meet.title'), text: t('meet.shareHint'), url: s.link });
+      if (shared) return;
       const ok = await copyText(s.link, true);
       if (ok) toast(t('meet.shareNotSupported'), 'info', 3000);
       else toast(t('meet.copyFail'), 'err');

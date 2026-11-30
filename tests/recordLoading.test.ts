@@ -388,6 +388,7 @@ describe('record view bounded loading', () => {
       coords: { latitude: 30.2, longitude: 120.2, accuracy: 5, altitude: null, heading: null },
       timestamp: Date.now()
     });
+    await Promise.resolve();
 
     expect(getCurrentPosition).toHaveBeenCalledTimes(2);
     expect(getCurrentPosition.mock.calls[1][2]).toMatchObject({ maximumAge: 0 });
@@ -396,6 +397,7 @@ describe('record view bounded loading', () => {
       coords: { latitude: 30.3, longitude: 120.3, accuracy: 5, altitude: null, heading: null },
       timestamp: Date.now()
     });
+    await Promise.resolve();
     expect(target.setFollow).toHaveBeenCalledWith(true);
     expect(target.updatePosition).toHaveBeenCalledTimes(1);
     expect(target.flyTo).toHaveBeenCalledWith(30.3, 120.3, 15);
@@ -602,6 +604,7 @@ describe('record view bounded loading', () => {
     } else {
       pendingFailure({ code: 2, message: 'unavailable' });
     }
+    await Promise.resolve();
 
     expect(getCurrentPosition).toHaveBeenCalledTimes(2);
     expect(getCurrentPosition.mock.calls[1][2]).toMatchObject({ maximumAge: 0 });
@@ -611,6 +614,7 @@ describe('record view bounded loading', () => {
       coords: { latitude: 30.3, longitude: 120.3, accuracy: 5, altitude: null, heading: null },
       timestamp: Date.now()
     });
+    await Promise.resolve();
     expect(target.updatePosition).toHaveBeenCalledTimes(1);
     expect(target.updatePosition).toHaveBeenCalledWith(30.3, 120.3, 5, null);
     view.destroy();
@@ -654,6 +658,7 @@ describe('record view bounded loading', () => {
       coords: { latitude: 30.5, longitude: 120.5, accuracy: 5, altitude: null, heading: null },
       timestamp: Date.now()
     });
+    await Promise.resolve();
     expect(target.updatePosition).toHaveBeenCalledWith(30.5, 120.5, 5, null);
     view.destroy();
   });
@@ -1065,6 +1070,7 @@ describe('record view bounded loading', () => {
         coords: { latitude: 30.4, longitude: 120.4, accuracy: 5, altitude: null, heading: null },
         timestamp: Date.now()
       });
+      await Promise.resolve();
 
       expect(mocks.updateWeatherLocation).toHaveBeenCalledWith(30.4, 120.4);
       expect(target.updatePosition).toHaveBeenCalledWith(30.4, 120.4, 5, null);
@@ -1090,6 +1096,7 @@ describe('record view bounded loading', () => {
       status.onchange();
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       getCurrentPosition.mock.calls[0][1]({ code: 1, message: 'denied' });
+      await Promise.resolve();
 
       expect(getCurrentPosition).toHaveBeenCalledTimes(2);
       expect(getCurrentPosition.mock.calls[1][2]).toMatchObject({ maximumAge: 0 });
@@ -1097,6 +1104,7 @@ describe('record view bounded loading', () => {
         coords: { latitude: 30.6, longitude: 120.6, accuracy: 5, altitude: null, heading: null },
         timestamp: Date.now()
       });
+      await Promise.resolve();
       expect(mocks.updateWeatherLocation).toHaveBeenCalledWith(30.6, 120.6);
       expect(target.updatePosition).toHaveBeenCalledWith(30.6, 120.6, 5, null);
       expect(target.flyTo).not.toHaveBeenCalled();

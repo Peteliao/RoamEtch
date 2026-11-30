@@ -12,6 +12,7 @@ export type RelayHandlers = {
 
 export type MeetRelay = {
   connect: () => void;
+  heal?: () => void;
   send: (text: string) => boolean;
   close: () => void;
 };
@@ -331,6 +332,12 @@ class MqttRelay implements MeetRelay {
     this.reconnectTimer = setTimeout(() => this.connect(), wait);
   }
 
+  heal() {
+    if (this.closed || this.connected || this.ws) return;
+    clearTimeout(this.reconnectTimer);
+    this.connect();
+  }
+
   send(text: string) {
     if (!this.connected || !this.ws || this.ws.readyState !== 1) return false;
     try {
@@ -403,6 +410,11 @@ class PublicMqttRelay implements MeetRelay {
 
   connect() {
     for (const entry of this.entries) entry.relay?.connect();
+  }
+
+  heal() {
+    if (this.closed) return;
+    for (const entry of this.entries) entry.relay?.heal();
   }
 
   send(text: string) {
@@ -492,6 +504,12 @@ class WebSocketRelay implements MeetRelay {
     this.attempt++;
     const wait = Math.min(30000, 1200 * 2 ** Math.min(5, this.attempt - 1)) + Math.random() * 600;
     this.reconnectTimer = setTimeout(() => this.connect(), wait);
+  }
+
+  heal() {
+    if (this.closed || this.ws) return;
+    clearTimeout(this.reconnectTimer);
+    this.connect();
   }
 
   send(text: string) {

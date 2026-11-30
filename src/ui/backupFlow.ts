@@ -5,6 +5,7 @@ import { get, set } from '../core/settings';
 import { emit } from '../core/events';
 import { exportBackup, inspectBackup, restoreBackup } from '../core/backup';
 import { isEncryptedBackupFile, MIN_BACKUP_PASSWORD } from '../core/backupCrypto';
+import { checkRuntimeSecurity } from '../core/runtimeSecurity';
 import { appendBackupHistory, type BackupHistoryRecord, type BackupHistorySource } from '../core/backupHistory';
 import { TRIP_SCHEMA_VERSION } from '../core/store';
 import { APP_VERSION } from '../core/version';
@@ -65,11 +66,12 @@ function restoreErrorMessage(error) {
     : t(error?.code === 'backup-encrypted-unsupported' ? 'backup.unsupported' : 'trips.restoreErr');
 }
 
-function askExportPassword() {
+async function askExportPassword() {
+  const security = await checkRuntimeSecurity();
   return new Promise<{ password: string } | null>((resolve) => {
     let settled = false;
     const done = (value) => { if (!settled) { settled = true; resolve(value); } };
-    const encrypt = el('input', { type: 'checkbox', checked: true });
+    const encrypt = el('input', { type: 'checkbox', checked: security.ok, disabled: !security.ok });
     const pwd = el('input', { type: 'password', autocomplete: 'new-password', maxlength: '256', placeholder: t('backup.passwordPh') });
     const confirm = el('input', { type: 'password', autocomplete: 'new-password', maxlength: '256', placeholder: t('backup.passwordPh') });
     const err = el('div', { class: 'backup-error', style: { display: 'none' } }, icon('warn', 14), el('span', {}));
@@ -111,7 +113,8 @@ function askExportPassword() {
         el('div', { class: 'small muted', style: { lineHeight: 1.55 } }, t('backup.exportIntro')),
         el('label', { class: 'row', style: { cursor: 'pointer', marginTop: '12px', alignItems: 'center' } },
           encrypt, el('span', {}, t('backup.encryptLabel'))),
-        el('div', { class: 'small faint', style: { margin: '4px 0 0 22px', lineHeight: 1.5 } }, t('backup.encryptDesc')),
+        el('div', { class: 'small faint', style: { margin: '4px 0 0 22px', lineHeight: 1.5 } },
+          t(security.ok ? 'backup.encryptDesc' : 'security.backupEncryptionDisabled')),
         fields,
         err,
         el('div', { class: 'backup-warning', style: { marginTop: '12px' } }, icon('shield', 14), t('backup.encryptWarn'))),
@@ -122,7 +125,7 @@ function askExportPassword() {
       onClose: () => done(null)
     });
     sync();
-    setTimeout(() => pwd.focus(), 60);
+    setTimeout(() => (security.ok ? pwd : exportBtn).focus(), 60);
   });
 }
 
@@ -189,7 +192,9 @@ export async function exportBackupFlow({
     return false;
   }
   try {
-    triggerDownload(blob, filename);
+    const result = await triggerDownload(blob, filename);
+    if (result === 'cancelled') return false;
+    if (result === 'failed') throw new Error('backup-export-failed');
   } catch (error) {
     await historyRecord({
       kind: 'export', status: 'failed', createdAt: Date.parse(exportedAt) || Date.now(),
@@ -218,6 +223,11 @@ export async function restoreBackupFlow(file, { onRestored = null } = {}) {
   const encryptedFile = await isEncryptedBackupFile(file);
   let password = '';
   if (encryptedFile) {
+    const security = await checkRuntimeSecurity();
+    if (!security.ok) {
+      toast(t('security.backupEncryptionDisabled'), 'err', 5200);
+      return false;
+    }
     const entered = await askRestorePassword(file?.name || '');
     if (entered == null) return false;
     password = entered;

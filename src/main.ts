@@ -32,10 +32,15 @@ import { setActiveTrip } from './ui/state';
 import { createShell } from './ui/shell';
 import { initInstall } from './ui/install';
 import { initUpdates, showUpdateNotice } from './ui/updates';
-import { toast } from './ui/helpers';
+import { el, icon, modal, toast } from './ui/helpers';
 import { diag } from './core/diag';
+import { checkRuntimeSecurity, type RuntimeSecurityFailure } from './core/runtimeSecurity';
+import { isNativeShell } from './core/platform';
+import { probeStoragePersistence, type StoragePersistenceResult } from './core/storagePersistence';
+import { APP_VERSION } from './core/version';
 
 const SHARE_IMPORTS_KEY = 'roametch.shareImports.v1';
+const NATIVE_BACKUP_NOTICE_KEY = 'roametch.nativeBackupNotice';
 const legacySharedImportTrips = loadLegacySharedImportTrips();
 const sharedImportsInFlight = new Map<string, Promise<boolean>>();
 let sharedImportQueue: Promise<boolean> = Promise.resolve(false);
@@ -203,9 +208,48 @@ function migrationActionableMessage(error) {
   }
 }
 
+function showRuntimeSecurityWarning(reason: RuntimeSecurityFailure) {
+  const key = reason === 'insecure-context'
+    ? 'security.insecureContext'
+    : reason === 'webcrypto-unavailable'
+      ? 'security.webCryptoUnavailable'
+      : 'security.aesGcmUnavailable';
+  const m = modal({
+    title: t('security.title'),
+    body: el('div', { class: 'backup-warning' }, icon('warn', 16), t(key)),
+    footer: [el('button', { class: 'btn primary', onclick: () => m.close() }, t('security.action'))]
+  });
+}
+
+function showNativeBackupReminder(shell, probe: StoragePersistenceResult) {
+  try {
+    if (localStorage.getItem(NATIVE_BACKUP_NOTICE_KEY) === APP_VERSION) return;
+  } catch { /* show the reminder when preferences are unavailable */ }
+  const status = probe.issues.length ? 'settings.nativeStorageRisk' : 'settings.nativeStorageOk';
+  const m = modal({
+    title: t('settings.nativeBackupTitle'),
+    body: el('div', { class: 'native-backup-reminder' },
+      el('div', { class: 'row wrap', style: { marginBottom: '6px' } }, icon('shield', 18), el('strong', {}, t('settings.nativeBackupTitle'))),
+      el('p', {}, t('settings.nativeBackupHint')),
+      el('div', { class: `small ${probe.issues.length ? 'native-storage-risk' : 'native-storage-ok'}`, role: 'status' }, t(status))),
+    footer: [
+      el('button', { class: 'btn', onclick: () => m.close() }, t('common.close')),
+      el('button', { class: 'btn primary', onclick: () => {
+        m.close();
+        shell.navigate('settings', { anchor: 'database' });
+      } }, t('settings.nativeBackupAction'))
+    ],
+    onClose: () => {
+      try { localStorage.setItem(NATIVE_BACKUP_NOTICE_KEY, APP_VERSION); } catch { /* reminder repeats if preferences are unavailable */ }
+    }
+  });
+}
+
 async function boot() {
   const bootSub = document.getElementById('boot-sub');
   await initI18n();
+  const runtimeSecurity = await checkRuntimeSecurity();
+  diag('security', 'runtime security', runtimeSecurity);
   const bootLogo = document.querySelector('.boot-logo');
   if (bootLogo) bootLogo.textContent = t('app.name');
   bootSub && (bootSub.textContent = t('boot.region'));
@@ -220,6 +264,7 @@ async function boot() {
   });
   const startup = await databaseCheckpointCore.openDatabaseWithMigrationRecovery(storeCore.db, preflight);
   const migration = startup.migration;
+  const nativeStorageProbe = isNativeShell() ? probeStoragePersistence() : null;
 
   // Theme initialization reads the latest trip reference, so it must follow migration checks.
   await themeCore.initTheme();
@@ -245,11 +290,16 @@ async function boot() {
     const recovered = await recorderCore.recoverPendingSpill();
     if (recovered) diag('recorder', 'pending points recovered', { count: recovered });
   } catch (e) { console.warn('pending spill recovery failed', e); }
+  try {
+    const recovered = await recorderCore.recoverNativeBacklog();
+    if (recovered > 0) diag('recorder', 'native points recovered', { count: recovered });
+  } catch (e) { console.warn('native location recovery failed', e); }
 
   await migrateLegacySharedImports();
   weatherCore.initWeatherMonitor();
 
   const shell = createShell(document.getElementById('app'));
+  if (!runtimeSecurity.ok) showRuntimeSecurityWarning(runtimeSecurity.reason!);
   startSafetyMonitor({
     getSnapshot: () => ({
       position: safetyPositionFromRecorder(),
@@ -266,6 +316,8 @@ async function boot() {
   // Live fragment imports. A meet invite takes precedence when both coexist.
   const hasMeetFragment = /[#&]meet=/.test(location.hash);
   const hasShareFragment = !hasMeetFragment && /[#&]t=/.test(location.hash);
+  const startupEntry = new URLSearchParams(location.search);
+  const skipNativeBackupNotice = hasMeetFragment || hasShareFragment || startupEntry.has('demo') || startupEntry.has('sim');
   window.addEventListener('hashchange', () => {
     const hash = location.hash;
     if (/[#&]meet=/.test(hash)) return;
@@ -310,22 +362,21 @@ async function boot() {
 
   // Desktop entry points: ?demo=1 opens the built-in trip, ?sim=1 replays it as live GPS.
   if (!hasMeetFragment && !hasShareFragment) {
-    const entry = new URLSearchParams(location.search);
-    if (entry.get('demo') === '1') {
+    if (startupEntry.get('demo') === '1') {
       try {
         const trip = await importDemoTrip();
         await setActiveTrip(trip.id);
         shell.navigate('trips', { detail: true, section: 'overview' });
         toast(t('demo.loaded'), 'ok');
       } catch (e) { console.warn('demo load failed', e); }
-    } else if (entry.get('sim') === '1') {
+    } else if (startupEntry.get('sim') === '1') {
       try {
         const simulator = await import('./core/simulator');
         shell.navigate('record');
-        if (entry.get('scenario')) {
-          const durationMs = Number(entry.get('duration'));
+        if (startupEntry.get('scenario')) {
+          const durationMs = Number(startupEntry.get('duration'));
           await simulator.startScenario({
-            scenario: entry.get('scenario') as (typeof simulationCore.SIMULATION_SCENARIOS)[number],
+            scenario: startupEntry.get('scenario') as (typeof simulationCore.SIMULATION_SCENARIOS)[number],
             ...(Number.isFinite(durationMs) && durationMs > 0 ? { durationMs } : {})
           });
         } else {
@@ -335,9 +386,20 @@ async function boot() {
     }
   }
 
+  if (nativeStorageProbe && !skipNativeBackupNotice) {
+    try { showNativeBackupReminder(shell, await nativeStorageProbe); }
+    catch (error) { console.warn('native storage probe failed', error); }
+  }
+
   // network state toasts
   busOn('network:offline', () => toast(t('toast.offlineMode'), 'warn', 4000));
   busOn('network:online', () => toast(t('toast.backOnline'), 'ok', 2500));
+  busOn('location:permissions', ({ notificationDenied, backgroundDenied }) => {
+    const messages = [];
+    if (backgroundDenied) messages.push(t('toast.nativeBackgroundDenied'));
+    if (notificationDenied) messages.push(t('toast.nativeNotificationDenied'));
+    if (messages.length) toast(messages.join('\n'), 'warn', 7000);
+  });
 
   initInstall({ nudge: !hasMeetFragment && !hasShareFragment });
 

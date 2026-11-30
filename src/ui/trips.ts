@@ -18,7 +18,7 @@ import { triggerDownload } from '../core/gpx';
 import { fmtAltitude, fmtDistance, fmtDuration, simplify } from '../core/geo';
 import { migrateLegacyKey } from '../core/storageKeys';
 import { get } from '../core/settings';
-import { exportImage, exportFile, isWeChat, wechatFileGuidance } from '../core/shareEnv';
+import { exportImage, exportFile, isWeChat, wechatFileGuidance, canShareFiles, nativeShare } from '../core/shareEnv';
 import { appState, setActiveTrip, refreshActiveTrip, recalcNow } from './state';
 import { TrackMap } from './map';
 import { el, icon, toast, confirmModal, filePickerMulti, modal } from './helpers';
@@ -88,7 +88,7 @@ function copyFootprintCaption(fp) {
 
 function openFootprintImagePreview(result, fp) {
   const file = new File([result.blob], result.filename, { type: 'image/png' });
-  const canShare = !!navigator.share && !!navigator.canShare?.({ files: [file] });
+  const canShare = canShareFiles([file]);
   const url = URL.createObjectURL(result.blob);
   const img = el('img', { class: 'promo-preview-img', src: url, alt: t('trips.footprintImageTitle') });
   const copyBtn = el('button', { class: 'btn' }, icon('copy', 16), t('trips.footprintCopy'));
@@ -110,17 +110,14 @@ function openFootprintImagePreview(result, fp) {
     if (res.mode === 'longpress') {
       img.src = res.dataUrl;
       toast(t('settings.promoLongPress'), 'warn');
-    } else {
+    } else if (res.mode === 'download' || res.mode === 'shared') {
       toast(t('settings.promoDownloaded'), 'ok');
     }
   };
   if (shareBtn) {
     shareBtn.onclick = async () => {
-      try {
-        await navigator.share({ title: t('trips.footprintTitle'), text: footprintCaption(fp), files: [file] });
-      } catch (e) {
-        if (e?.name !== 'AbortError') saveBtn.click();
-      }
+      const shared = await nativeShare({ title: t('trips.footprintTitle'), text: footprintCaption(fp), files: [file] });
+      if (!shared) saveBtn.click();
     };
   }
 }
@@ -153,19 +150,16 @@ function openFootprintVideoPreview(fp) {
     }
   });
   copyBtn.onclick = () => copyFootprintCaption(fp);
-  saveBtn.onclick = () => {
+  saveBtn.onclick = async () => {
     if (!blob) return;
-    exportFile(blob, `roametch-footprint-${fp.year}-${Date.now()}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`);
-    toast(t('export.exported'), 'ok');
+    const result = await exportFile(blob, `roametch-footprint-${fp.year}-${Date.now()}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`);
+    if (result === 'downloaded' || result === 'shared') toast(t('export.exported'), 'ok');
   };
   shareBtn.onclick = async () => {
     if (!blob) return;
     const file = new File([blob], `roametch-footprint-${fp.year}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, { type: blob.type });
-    try {
-      await navigator.share({ title: t('trips.footprintTitle'), text: caption, files: [file] });
-    } catch (e) {
-      if (e?.name !== 'AbortError') saveBtn.click();
-    }
+    const shared = await nativeShare({ title: t('trips.footprintTitle'), text: caption, files: [file] });
+    if (!shared) saveBtn.click();
   };
 
   generateFootprintVideo(fp, {
@@ -186,7 +180,7 @@ function openFootprintVideoPreview(fp) {
       (blob.type.includes('webm') ? ` · ${t('export.videoWebmShort')}` : '');
     copyBtn.style.display = '';
     saveBtn.style.display = '';
-    if (navigator.share && navigator.canShare?.({ files: [new File([blob], 'a', { type: blob.type })] })) {
+    if (canShareFiles([new File([blob], 'a', { type: blob.type })])) {
       shareBtn.style.display = '';
     }
   }).catch((err) => {
@@ -1433,8 +1427,8 @@ export function createTripsView(navigate, getRecordMap = () => null) {
             const { blob, filename, count } = await exportTripsZip(ids, fmtSel.value);
             m.close();
             if (isWeChat()) { wechatFileGuidance(); return; }
-            triggerDownload(blob, filename);
-            toast(t('trips.batchExportOk', { n: count, count }), 'ok');
+            const result = await triggerDownload(blob, filename);
+            if (result === 'downloaded' || result === 'shared') toast(t('trips.batchExportOk', { n: count, count }), 'ok');
           }
         }, t('trips.exportZip'))
       ]

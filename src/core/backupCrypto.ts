@@ -2,6 +2,7 @@
 // this layer only makes an exported file unreadable without the passphrase.
 // Format: 8-byte magic | kdf id | 4-byte iterations | 16-byte salt |
 //         12-byte GCM nonce | AES-256-GCM ciphertext and tag.
+import { assertRuntimeSecurity } from './runtimeSecurity';
 const MAGIC = new TextEncoder().encode('TRKMBKP1');
 const KDF_PBKDF2_SHA256 = 1;
 const SALT_BYTES = 16;
@@ -66,6 +67,14 @@ function checkPassword(password: string) {
   if (password.length < MIN_BACKUP_PASSWORD) throw new BackupCryptoError('backup-password-weak');
 }
 
+async function requireBackupCrypto() {
+  try {
+    await assertRuntimeSecurity();
+  } catch {
+    throw new BackupCryptoError('backup-encrypted-unsupported');
+  }
+}
+
 export function isEncryptedBackupBytes(data: Uint8Array) {
   if (data.byteLength < MAGIC.length) return false;
   return MAGIC.every((v, i) => data[i] === v);
@@ -88,6 +97,7 @@ export async function encryptBackupBytes(
   password: string,
   { iterations = DEFAULT_ITERATIONS }: { iterations?: number } = {}
 ) {
+  await requireBackupCrypto();
   checkPassword(password);
   if (!Number.isInteger(iterations) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) {
     throw new BackupCryptoError('backup-encrypted-unsupported');
@@ -113,6 +123,7 @@ export async function encryptBackupBlob(blob: Blob, password: string, opts: { it
 }
 
 export async function decryptBackupBytes(wrapped: Uint8Array, password: string) {
+  await requireBackupCrypto();
   checkPassword(password);
   if (wrapped.byteLength < HEADER_BYTES + TAG_BYTES || !isEncryptedBackupBytes(wrapped)) {
     throw new BackupCryptoError('backup-encrypted-unsupported');

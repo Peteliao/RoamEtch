@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
   build: {
     target: 'es2020',
@@ -17,7 +17,7 @@ export default defineConfig({
     }
   },
   worker: { format: 'es' },
-  plugins: [
+  plugins: mode === 'app' ? [] : [
     VitePWA({
       registerType: 'prompt',
       // updates.ts owns registration so reloads can respect recording/overlay locks.
@@ -115,4 +115,4 @@ export default defineConfig({
       }
     })
   ]
-});
+}));

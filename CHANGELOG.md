@@ -4,6 +4,25 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.19.0] - 2026-11-30
+
+### Added
+
+- Added optional Capacitor 8 Android/iOS shells with a unified location adapter,
+  one shared native background-location service, durable native backlog recovery,
+  and automatic browser fallback when no native runtime is available.
+- Added native export/share, camera and file-picker compatibility, startup storage
+  persistence checks, and a once-per-version encrypted-backup reminder.
+- Added GitHub Actions Android APK builds with Debug artifacts by default and
+  optional signed Release builds through GitHub Secrets.
+
+### Changed
+
+- Split native-shell assets into `dist-app/` without PWA artifacts while preserving
+  the existing static Web/PWA build and GitHub Pages deployment.
+- Added secure-context and WebCrypto capability checks with explicit degradation for
+  encrypted meetup and backup when unavailable.
+
 ## [3.18.2] - 2026-11-30
 
 ### Fixed

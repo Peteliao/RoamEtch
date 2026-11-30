@@ -26,6 +26,15 @@ const zhTW = {
     migrationRollbackBlocked: '其他分頁或瀏覽器擴充功能封鎖了自動遷移復原。已保留已驗證的復原資料庫與復原點。',
     migrationRollbackFailed: '無法驗證自動遷移復原。已保留復原點與臨時復原資料庫。'
   },
+  security: {
+    title: '安全加密無法使用',
+    insecureContext: '目前頁面不是安全內容。加密即時組隊和加密備份已停用；記錄、軌跡分析和未加密匯出仍可繼續。請使用 HTTPS 或官方原生應用程式。',
+    webCryptoUnavailable: '目前環境未提供 WebCrypto。加密即時組隊和加密備份已停用；記錄、軌跡分析和未加密匯出仍可繼續。',
+    aesGcmUnavailable: '目前環境的 WebCrypto 未通過 AES-GCM 往返驗證。加密即時組隊和加密備份已停用；記錄、軌跡分析和未加密匯出仍可繼續。',
+    meetDisabled: '目前環境不支援安全加密，加密組隊已停用。',
+    backupEncryptionDisabled: '目前環境無法安全加密，加密備份已停用；未加密匯出仍可使用。',
+    action: '我知道了'
+  },
   tabs: { record: '記錄', meet: '組隊', trips: '行程', analysis: '分析', export: '分享', settings: '設定' },
   common: {
     ok: '確定', cancel: '取消', save: '儲存', delete: '刪除', edit: '編輯', close: '關閉',
@@ -83,6 +92,8 @@ const zhTW = {
     errBusy: '相機正被其他應用程式使用',
     errGeneric: '無法啟動網路攝影機',
     errHint: '請允許相機存取後重試。應用程式內相機會保持頁面在前景以取得 GPS。',
+    errNativeHint: '無法啟動應用程式內相機。請檢查相機權限，或使用系統相機；拍攝後會自動匯入。',
+    useSystemCamera: '使用系統相機',
     lockCountdown: '已儲存 · {{s}} 秒後熄屏',
     lockNow: '立即鎖定',
     lens: '選擇鏡頭',
@@ -1053,6 +1064,7 @@ const zhTW = {
     posterVectorFallback: '底圖 CORS 遭封鎖或已離線 · 已使用向量備援',
     wechatHint: '長按圖片即可儲存',
     wechatFileHint: 'WeChat 會封鎖檔案下載 · 請從右上角選單在外部瀏覽器開啟',
+    nativeFailed: '原生匯出失敗，請重試或檢查可用儲存空間',
     openInBrowser: '提示：右上角 ⋯ → 在瀏覽器開啟',
     gpx: 'GPX 軌跡', gpxHint: 'WGS-84 標準 · 相容 Strava／Garmin',
     geojson: 'GeoJSON', geojsonHint: 'WGS-84 · RFC 7946', kml: 'KML', kmlHint: 'Google Earth',
@@ -1547,6 +1559,11 @@ const zhTW = {
     storagePersistence: '持續儲存', storagePersisted: '已啟用', storageNotPersisted: '未啟用', storagePersistUnsupported: '不支援或無法使用',
     storagePersist: '請求持續儲存', storagePersistHint: '降低空間不足時被瀏覽器清除的風險。持續儲存不能取代完整備份。',
     storagePersistOk: '已啟用持續儲存', storagePersistFail: '無法啟用持續儲存；請定期備份',
+    nativeBackupTitle: '原生資料安全提醒',
+    nativeBackupHint: '應用程式資料儲存在此裝置上，並不等同於備份。請定期匯出加密備份，避免系統清理或裝置遺失後無法復原。',
+    nativeBackupAction: '前往加密備份',
+    nativeStorageOk: '啟動儲存讀寫檢查通過；能否長期保留仍取決於系統。',
+    nativeStorageRisk: '儲存檢查未全部通過或持續儲存未開啟，建議立即匯出加密備份。',
     healthIdle: '儲存健康狀況：尚未檢查', healthCheck: '檢查儲存完整性', healthChecking: '檢查中…',
     healthCancel: '取消檢查', healthCancelled: '檢查已取消；未變更任何資料',
     healthProgress: '正在檢查{{phase}}：已處理 {{n}} 筆資料列',
@@ -1874,7 +1891,9 @@ const zhTW = {
     wakeLockFail: '螢幕常亮無法使用',
     pointFiltered: '已過濾異常點', saved: '已儲存',
     workerBusy: '正在背景計算…', copied: '已複製到剪貼簿',
-    copyFail: '複製失敗 · 請手動複製', downloadBlocked: '下載遭封鎖 · 請長按儲存或在瀏覽器開啟'
+    copyFail: '複製失敗 · 請手動複製', downloadBlocked: '下載遭封鎖 · 請長按儲存或在瀏覽器開啟',
+    nativeNotificationDenied: '通知權限未開啟：前景服務通知可能不顯示，但記錄仍可繼續。',
+    nativeBackgroundDenied: '背景定位未授權：只能前景記錄，鎖定或切到背景後可能中斷。'
   },
   units: { km: 'km', m: 'm', kmh: 'km/h', mph: 'mph', minKm: '/km', minMi: '/mi', ft: 'ft', mi: 'mi' }
 };

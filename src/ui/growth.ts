@@ -520,7 +520,7 @@ export function openGrowthReport(trips, options: { initialYear?: number; initial
         if (exported.mode === 'longpress') {
           img.src = exported.dataUrl;
           toast(t('export.wechatHint'), 'warn');
-        } else {
+        } else if (exported.mode === 'download' || exported.mode === 'shared') {
           toast(t('settings.promoDownloaded'), 'ok');
         }
       } catch (error) {

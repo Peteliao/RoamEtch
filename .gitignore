@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-app/
 .verify/
 test-results/
 playwright-report/

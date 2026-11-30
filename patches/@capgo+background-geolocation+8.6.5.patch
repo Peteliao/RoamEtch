@@ -1,0 +1,109 @@
+diff --git a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java
+index ca20b4d..fd167f7 100644
+--- a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java
++++ b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java
+@@ -26,8 +26,13 @@ import androidx.core.location.LocationCompat;
+ import androidx.core.location.LocationListenerCompat;
+ import com.getcapacitor.Logger;
+ import java.util.Map;
++import java.util.concurrent.Callable;
++import java.util.concurrent.ExecutionException;
+ import java.util.concurrent.ExecutorService;
+ import java.util.concurrent.Executors;
++import java.util.concurrent.Future;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.TimeoutException;
+ import org.json.JSONObject;
+ 
+ // A bound and started service that is promoted to a foreground service
+@@ -271,8 +276,8 @@ public class BackgroundGeolocationService extends Service {
+         startWatchdog();
+         if (locationLogEnabled) {
+             boolean locationLogSqlite = LocationStore.getLocationLogSqlite(getApplicationContext());
+-            if (!locationLogSqlite || nativePostUrl == null) {
+-                logLocation(location);
++            if ((!locationLogSqlite || nativePostUrl == null) && !logLocation(location)) {
++                return;
+             }
+         }
+         if (nativePostUrl != null) {
+@@ -307,19 +312,32 @@ public class BackgroundGeolocationService extends Service {
+         });
+     }
+ 
+-    // Adds a location to the location log on the log's own thread, so a slow disk never holds up the next one.
+-    private void logLocation(android.location.Location location) {
++    // RoamEtch requires the native log write to finish before the WebView callback.
++    private boolean logLocation(android.location.Location location) {
+         Context context = getApplicationContext();
+         JSONObject entry = locationToJson(location);
+         entry.remove("source");
+         int maxEntries = locationLogMaxEntries;
+-        LocationLog.EXECUTOR.execute(() -> {
+-            try {
+-                LocationLog.getInstance(context).append(entry, maxEntries);
+-            } catch (Exception e) {
+-                Logger.error("Could not add the location to the location log", e);
+-            }
+-        });
++        try {
++            Future<?> write = LocationLog.EXECUTOR.submit((Callable<Void>) () -> {
++                try {
++                    LocationLog.getInstance(context).append(entry, maxEntries);
++                    return null;
++                } catch (Exception e) {
++                    Logger.error("Could not add the location to the location log", e);
++                    throw e;
++                }
++            });
++            write.get(10, TimeUnit.SECONDS);
++            return true;
++        } catch (InterruptedException e) {
++            Thread.currentThread().interrupt();
++            Logger.error("Location log write interrupted", e);
++            return false;
++        } catch (ExecutionException | TimeoutException e) {
++            Logger.error("Location log write did not complete", e);
++            return false;
++        }
+     }
+ 
+     private static JSONObject locationToJson(android.location.Location location) {
+diff --git a/node_modules/@capgo/background-geolocation/ios/Sources/CapgoBackgroundGeolocationPlugin/CapgoCapacitorBackgroundGeolocationPlugin.swift b/node_modules/@capgo/background-geolocation/ios/Sources/CapgoBackgroundGeolocationPlugin/CapgoCapacitorBackgroundGeolocationPlugin.swift
+index 7ad09f7..a295b2b 100644
+--- a/node_modules/@capgo/background-geolocation/ios/Sources/CapgoBackgroundGeolocationPlugin/CapgoCapacitorBackgroundGeolocationPlugin.swift
++++ b/node_modules/@capgo/background-geolocation/ios/Sources/CapgoBackgroundGeolocationPlugin/CapgoCapacitorBackgroundGeolocationPlugin.swift
+@@ -928,7 +928,9 @@ public class BackgroundGeolocation: CAPPlugin, CLLocationManagerDelegate, CAPBri
+             if !skipAppend {
+                 var entry = locationPayload(location)
+                 entry["source"] = nil
+-                LocationLog.shared.append(entry, maxEntries: locationLogMaxEntries)
++                if !LocationLog.shared.append(entry, maxEntries: locationLogMaxEntries) {
++                    return
++                }
+             }
+         }
+ 
+diff --git a/node_modules/@capgo/background-geolocation/ios/Sources/CapgoBackgroundGeolocationPlugin/LocationLog.swift b/node_modules/@capgo/background-geolocation/ios/Sources/CapgoBackgroundGeolocationPlugin/LocationLog.swift
+index bba54bc..c5acc3f 100644
+--- a/node_modules/@capgo/background-geolocation/ios/Sources/CapgoBackgroundGeolocationPlugin/LocationLog.swift
++++ b/node_modules/@capgo/background-geolocation/ios/Sources/CapgoBackgroundGeolocationPlugin/LocationLog.swift
+@@ -34,12 +34,16 @@ final class LocationLog {
+         storage.open()
+     }
+ 
+-    func append(_ location: [String: Any], maxEntries: Int) {
+-        queue.async {
++    // RoamEtch requires the native log write to finish before the WebView callback.
++    @discardableResult
++    func append(_ location: [String: Any], maxEntries: Int) -> Bool {
++        queue.sync {
+             do {
+                 try self.storage.append(location, maxEntries: maxEntries)
++                return true
+             } catch {
+                 NSLog("CapgoBackgroundGeolocation: could not add the location to the location log: \(error)")
++                return false
+             }
+         }
+     }

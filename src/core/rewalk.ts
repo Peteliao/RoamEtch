@@ -8,6 +8,7 @@ import { t, currentLang } from './i18n';
 import { get, set } from './settings';
 import { languageTag } from './language';
 import { rec } from './recorder';
+import { locationAdapter } from './location';
 import { navigationLinks, type NavigationLinks, type NavigationPlatform } from './navigation';
 
 export const EXTERNAL_NAV_MIN_M = 1000;
@@ -393,15 +394,16 @@ export async function startRewalk(tripId, mode: RewalkMode = 'full-fwd') {
 }
 
 function startWatch() {
-  if (!navigator.geolocation) return;
-  rewalk.watchId = navigator.geolocation.watchPosition(
-    (pos) => feedFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.heading, pos.coords.speed, pos.timestamp),
-    (err) => emit('rewalk:geoerror', { code: err.code === 1 ? 'denied' : err.code === 2 ? 'unavailable' : 'timeout' }),
-    { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 }
-  );
+  if (!locationAdapter.isAvailable()) return;
+  rewalk.watchId = locationAdapter.watch({
+    background: true,
+    options: { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 },
+    onPosition: (fix) => feedFix(fix.lat, fix.lon, fix.acc, fix.heading, fix.speed, fix.t),
+    onError: (error) => emit('rewalk:geoerror', { code: error.code === 1 ? 'denied' : error.code === 2 ? 'unavailable' : 'timeout' })
+  });
 }
 function stopWatch() {
-  if (rewalk.watchId != null) { navigator.geolocation?.clearWatch(rewalk.watchId); rewalk.watchId = null; }
+  if (rewalk.watchId != null) { locationAdapter.clearWatch(rewalk.watchId); rewalk.watchId = null; }
 }
 
 function beginFollow(idx, announceJoin, projection: RewalkProjection | null = null) {

@@ -26,6 +26,15 @@ const es = {
     migrationRollbackBlocked: 'Otra pestaña o extensión del navegador está bloqueando la reversión automática de la migración. Se conservaron la base de datos de recuperación verificada y el punto de recuperación.',
     migrationRollbackFailed: 'No se pudo verificar la reversión automática de la migración. Se conservaron el punto de recuperación y la base de datos de recuperación temporal.'
   },
+  security: {
+    title: 'Cifrado seguro no disponible',
+    insecureContext: 'Esta página no está en un contexto seguro. Los equipos cifrados y las copias de seguridad cifradas están desactivados; la grabación, el análisis de rutas y las exportaciones sin cifrar siguen disponibles. Usa HTTPS o la aplicación nativa oficial.',
+    webCryptoUnavailable: 'WebCrypto no está disponible en este entorno. Los equipos cifrados y las copias de seguridad cifradas están desactivados; la grabación, el análisis de rutas y las exportaciones sin cifrar siguen disponibles.',
+    aesGcmUnavailable: 'WebCrypto no superó la prueba de ida y vuelta AES-GCM en este entorno. Los equipos cifrados y las copias de seguridad cifradas están desactivados; la grabación, el análisis de rutas y las exportaciones sin cifrar siguen disponibles.',
+    meetDisabled: 'El cifrado seguro no está disponible aquí, por lo que los equipos cifrados están desactivados.',
+    backupEncryptionDisabled: 'El cifrado seguro no está disponible aquí, por lo que las copias cifradas están desactivadas; las exportaciones sin cifrar siguen disponibles.',
+    action: 'Entendido'
+  },
   tabs: { record: 'Registro', meet: 'Encuentro', trips: 'Viajes', analysis: 'Análisis', export: 'Compartir', settings: 'Ajustes' },
   common: {
     ok: 'Aceptar', cancel: 'Cancelar', save: 'Guardar', delete: 'Eliminar', edit: 'Editar', close: 'Cerrar',
@@ -83,6 +92,8 @@ const es = {
     errBusy: 'Otra app está usando la cámara',
     errGeneric: 'No se pudo iniciar la cámara web',
     errHint: 'Permite el acceso a la cámara y reinténtalo. La cámara integrada mantiene la página en primer plano para usar el GPS.',
+    errNativeHint: 'No se pudo iniciar la cámara integrada. Revisa el permiso de cámara o usa la cámara del sistema; la foto se importará automáticamente.',
+    useSystemCamera: 'Usar cámara del sistema',
     lockCountdown: 'Guardada · pantalla negra en {{s}} s',
     lockNow: 'Bloquear ahora',
     lens: 'Elegir lente',
@@ -1053,6 +1064,7 @@ const es = {
     posterVectorFallback: 'CORS del mapa base bloqueado o sin conexión: se usó el modo vectorial',
     wechatHint: 'Mantén pulsada la imagen para guardarla',
     wechatFileHint: 'WeChat bloquea las descargas de archivos: ábrelos en un navegador externo desde el menú superior derecho',
+    nativeFailed: 'No se pudo exportar desde el dispositivo. Reinténtalo o comprueba el espacio disponible',
     openInBrowser: 'Consejo: ⋯ arriba a la derecha → Abrir en el navegador',
     gpx: 'Recorrido GPX', gpxHint: 'Estándar WGS-84 · compatible con Strava / Garmin',
     geojson: 'GeoJSON', geojsonHint: 'WGS-84 · RFC 7946', kml: 'KML', kmlHint: 'Google Earth',
@@ -1547,6 +1559,11 @@ const es = {
     storagePersistence: 'Almacenamiento persistente', storagePersisted: 'Activado', storageNotPersisted: 'No activado', storagePersistUnsupported: 'No compatible o no disponible',
     storagePersist: 'Solicitar almacenamiento persistente', storagePersistHint: 'Reduce el riesgo de que el navegador elimine datos cuando queda poco espacio. El almacenamiento persistente no sustituye una copia completa.',
     storagePersistOk: 'Almacenamiento persistente activado', storagePersistFail: 'No se pudo activar el almacenamiento persistente; haz copias con regularidad',
+    nativeBackupTitle: 'Aviso de seguridad de datos',
+    nativeBackupHint: 'Los datos de la app se guardan en este dispositivo y no son una copia de seguridad. Exporta copias cifradas con regularidad para recuperarlos tras una limpieza del sistema o una pérdida del dispositivo.',
+    nativeBackupAction: 'Ir a la copia cifrada',
+    nativeStorageOk: 'Las comprobaciones de lectura y escritión al iniciar han pasado; la conservación a largo plazo depende del sistema.',
+    nativeStorageRisk: 'Alguna comprobación falló o el almacenamiento persistente está desactivado. Crea ahora una copia cifrada.',
     healthIdle: 'Estado del almacenamiento: sin comprobar', healthCheck: 'Comprobar integridad del almacenamiento', healthChecking: 'Comprobando…',
     healthCancel: 'Cancelar comprobación', healthCancelled: 'Comprobación cancelada; no cambió ningún dato',
     healthProgress: 'Comprobando {{phase}}: {{n}} filas procesadas',
@@ -1874,7 +1891,9 @@ const es = {
     wakeLockFail: 'El bloqueo de suspensión no está disponible',
     pointFiltered: 'Punto atípico filtrado', saved: 'Guardado',
     workerBusy: 'Calculando en segundo plano…', copied: 'Copiado al portapapeles',
-    copyFail: 'No se pudo copiar: hazlo manualmente', downloadBlocked: 'Descarga bloqueada: mantén pulsado para guardar o abre un navegador'
+    copyFail: 'No se pudo copiar: hazlo manualmente', downloadBlocked: 'Descarga bloqueada: mantén pulsado para guardar o abre un navegador',
+    nativeNotificationDenied: 'Las notificaciones están desactivadas: el aviso del servicio en primer plano puede no aparecer, pero la grabación puede continuar.',
+    nativeBackgroundDenied: 'La ubicación en segundo plano no está autorizada: la grabación solo funciona en primer plano y puede detenerse al bloquear o cambiar de app.'
   },
   units: { km: 'km', m: 'm', kmh: 'km/h', mph: 'mph', minKm: '/km', minMi: '/mi', ft: 'ft', mi: 'mi' }
 };

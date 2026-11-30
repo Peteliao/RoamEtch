@@ -52,7 +52,12 @@ vi.mock('../src/core/promo', () => ({
 }));
 vi.mock('../src/core/rewalk', () => ({ setRewalkVoice: vi.fn() }));
 vi.mock('../src/core/version', () => ({ APP_VERSION: 'test' }));
-vi.mock('../src/core/shareEnv', () => ({ exportImage: mocks.exportImage }));
+vi.mock('../src/core/shareEnv', () => ({
+  exportImage: mocks.exportImage,
+  shareAvailable: () => !!navigator.share,
+  canShareFiles: () => navigator.canShare?.({ files: [] }) === true,
+  nativeShare: mocks.share
+}));
 vi.mock('../src/ui/install', () => ({ openInstallGuide: vi.fn(), installSettingsInfo: () => ({ installed: false }) }));
 vi.mock('../src/ui/helpers', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/ui/helpers')>();

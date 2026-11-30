@@ -2,6 +2,7 @@
 // peer staleness, host handover hints, meetup routing and 2-hour self-destruct.
 import { get, set } from './settings';
 import { emit } from './events';
+import { assertRuntimeSecurity } from './runtimeSecurity';
 import { t } from './i18n';
 import { haversine, bearing } from './geo';
 import { meetRoleColor } from './meetVisuals';
@@ -75,6 +76,7 @@ import { CHAT_VOICE_KEEP, sanitizeChatVoicePacket } from './chatVoice';
 import { sanitizeRtcSignal, SignalDeduplicator, RtcSignalRateLimiter } from './rtcSignal';
 import { buildIceServers } from './webrtcConfig';
 import { P2PTransferError, P2PTransferManager, webrtcAvailable } from './webrtcTransfer';
+import { locationAdapter } from './location';
 
 const STALE_MS = 45_000;
 export const MEET_POSITION_TTL_MS = 60_000;
@@ -573,24 +575,44 @@ function startWatch() {
   const s = session;
   if (!s) return;
   stopWatch();
-  if (!navigator.geolocation) {
+  if (!locationAdapter.isAvailable()) {
     s.geoError = 'unavailable';
     emitState();
     return;
   }
   try {
-    s.watchId = navigator.geolocation.watchPosition(
-      (pos) => {
+    s.watchId = locationAdapter.watch({
+      background: true,
+      options: { enableHighAccuracy: true, maximumAge: 2500, timeout: 20000 },
+      onPosition: (fix) => {
         if (session !== s) return;
-        applyFix(pos.coords, pos.timestamp);
+        applyFix({
+          latitude: fix.lat,
+          longitude: fix.lon,
+          accuracy: fix.acc,
+          heading: fix.heading,
+          speed: fix.speed
+        }, fix.t);
       },
-      (err) => {
+      onError: (error) => {
         if (session !== s) return;
-        s.geoError = err?.code === 1 ? 'denied' : err?.code === 2 ? 'unavailable' : 'timeout';
+        s.geoError = error.code === 1 ? 'denied' : error.code === 2 ? 'unavailable' : 'timeout';
         emitState();
       },
-      { enableHighAccuracy: true, maximumAge: 2500, timeout: 20000 }
-    );
+      onResume: () => {
+        if (session !== s) return;
+        const latest = locationAdapter.getLatestFix();
+        if (latest) {
+          applyFix({
+            latitude: latest.lat,
+            longitude: latest.lon,
+            accuracy: latest.acc,
+            heading: latest.heading,
+            speed: latest.speed
+          }, latest.t);
+        }
+      }
+    });
   } catch {
     s.geoError = 'unavailable';
     emitState();
@@ -599,7 +621,7 @@ function startWatch() {
 
 function stopWatch() {
   if (session?.watchId != null) {
-    try { navigator.geolocation?.clearWatch(session.watchId); } catch { /* ignore */ }
+    locationAdapter.clearWatch(session.watchId);
     session.watchId = null;
   }
 }
@@ -1813,9 +1835,24 @@ async function beginSession({
   setMeetFragment(s.invite, s.inviteExpiresAt, s.inviteSig);
   s.onVisible = () => {
     if (document.visibilityState !== 'visible' || session !== s) return;
-    startWatch();
+    if (locationAdapter.isNative()) {
+      void locationAdapter.heal();
+      const latest = locationAdapter.getLatestFix();
+      if (latest) {
+        applyFix({
+          latitude: latest.lat,
+          longitude: latest.lon,
+          accuracy: latest.acc,
+          heading: latest.heading,
+          speed: latest.speed
+        }, latest.t);
+      }
+    } else {
+      startWatch();
+    }
     s.p2p?.recover();
-    if (s.relayState === 'connected') sendPresence();
+    s.relay?.heal();
+    publishState();
   };
   s.onOnline = () => {
     if (session === s) s.p2p?.recover();
@@ -1831,6 +1868,7 @@ async function beginSession({
 }
 
 export async function createMeetSession({ name, expiryMin }: { name?: string; expiryMin?: number } = {}) {
+  await assertRuntimeSecurity();
   return beginSession({ invite: generateMeetInvite(), name, host: true, expiryMin });
 }
 
@@ -1838,6 +1876,7 @@ export async function joinMeetSession(
   invite: string,
   { name, inviteExpiresAt = 0, inviteSig = '' }: { name?: string; inviteExpiresAt?: number; inviteSig?: string } = {}
 ) {
+  await assertRuntimeSecurity();
   return beginSession({ invite, name, host: false, expiryMin: 120, inviteExpiresAt, inviteSig });
 }
 
@@ -1863,7 +1902,7 @@ function cleanupSession(s: MeetSession) {
   s.routeAbort = null;
   if (s.onVisible && typeof document !== 'undefined') document.removeEventListener('visibilitychange', s.onVisible);
   if (s.onOnline && typeof window !== 'undefined') window.removeEventListener('online', s.onOnline);
-  try { if (s.watchId != null) navigator.geolocation?.clearWatch(s.watchId); } catch { /* ignore */ }
+  if (s.watchId != null) locationAdapter.clearWatch(s.watchId);
   s.watchId = null;
   s.relayGen++;
   try { s.relay?.close(); } catch { /* ignore */ }

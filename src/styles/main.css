@@ -1459,6 +1459,15 @@ html.oled-lock #app { display: none !important; }
 }
 .backup-warning svg { flex: none; margin-top: 1px; }
 .backup-warning.ok { color: var(--accent); }
+.native-backup-notice {
+  padding: 10px 11px; margin-bottom: 10px; border: 1px solid var(--warn);
+  border-radius: var(--radius-sm); background: var(--bg-input); line-height: 1.5;
+}
+.native-backup-title { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; color: var(--warn); }
+.native-backup-reminder { line-height: 1.55; }
+.native-backup-reminder p { margin: 0 0 8px; }
+.native-storage-risk { color: var(--danger); margin-top: 4px; }
+.native-storage-ok { color: var(--accent); margin-top: 4px; }
 .backup-error {
   display: flex; align-items: flex-start; gap: 7px; font-size: 12px; color: var(--danger);
   background: rgba(242, 109, 109, 0.09); border-radius: var(--radius-sm); padding: 9px 11px; margin: 8px 0;

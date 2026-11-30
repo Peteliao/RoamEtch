@@ -2,11 +2,12 @@
 // Chat shots are compressed to a weak-network budget; quick shots become photo
 // waypoints. Album import is bounded before the browser decodes pixels.
 import { t } from '../core/i18n';
-import { el, icon, trapFocus } from './helpers';
+import { el, icon, trapFocus, filePicker } from './helpers';
 import { pushOverlayState, removeOverlayState } from './history';
 import { armKeepAlive } from '../core/keepalive';
 import { processPhoto } from '../core/photos';
 import { saveOriginalPhoto } from '../core/deviceSave';
+import { isNativeShell } from '../core/platform';
 import { CHAT_IMAGE_MAX_BYTES, CHAT_IMAGE_MAX_EDGE, LOCAL_IMAGE_MAX_PIXELS, chatImageLadder, readLocalImageHeader } from '../core/chatImage';
 import { cameraFocusPoint, requestCameraFocus } from './cameraFocus';
 import {
@@ -190,18 +191,6 @@ async function fileToCanvas(file: Blob, header?: { width: number; height: number
       reject(new Error('decode-failed'));
     };
     img.src = url;
-  });
-}
-
-function albumFile() {
-  return new Promise<File | null>((resolve) => {
-    const input = el('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });
-    input.addEventListener('change', () => {
-      resolve(input.files?.[0] || null);
-      input.remove();
-    });
-    document.body.append(input);
-    input.click();
   });
 }
 
@@ -710,11 +699,12 @@ export function openCamera(opts: CameraOptions) {
     const panel = el('div', { class: 'cam-error' },
       el('span', { class: 'cam-error-ic' }, icon('camera', 34)),
       el('h3', {}, t(titleKey)),
-      el('p', {}, t(interrupted ? 'camera.errInterruptedHint' : 'camera.errHint')),
+      el('p', {}, t(interrupted ? 'camera.errInterruptedHint' : isNativeShell() ? 'camera.errNativeHint' : 'camera.errHint')),
       el('div', { class: 'cam-error-actions' },
         el('button', { class: 'cam-btn primary', type: 'button', onclick: () => { panel.remove(); void startStream(); } }, t(interrupted ? 'camera.resume' : 'common.retry')),
         el('button', { class: 'cam-btn', type: 'button', onclick: () => closeCamera() }, t('common.close'))
       ),
+      isNativeShell() ? el('button', { class: 'cam-link', type: 'button', onclick: () => void useSystemCamera() }, t('camera.useSystemCamera')) : null,
       el('button', { class: 'cam-link', type: 'button', onclick: () => void useAlbum() }, t('camera.pickAlbum')),
       el('p', { class: 'cam-warn' }, t('camera.albumWarn'))
     );
@@ -875,10 +865,7 @@ export function openCamera(opts: CameraOptions) {
     refreshHint();
   }
 
-  async function useAlbum() {
-    albumPickerOpen = true;
-    const file = await albumFile();
-    albumPickerOpen = false;
+  async function usePickedFile(file: File | null) {
     if (closed) return;
     if (!file) {
       if (!stream && !preview && opts.mode !== 'oled') showCameraError(new Error('interrupted'));
@@ -931,6 +918,23 @@ export function openCamera(opts: CameraOptions) {
         if (!stream) void startStream();
       }
     }
+  }
+
+  async function pickImage(capture?: 'environment') {
+    albumPickerOpen = true;
+    try {
+      await usePickedFile(await filePicker('image/*', capture));
+    } finally {
+      albumPickerOpen = false;
+    }
+  }
+
+  async function useAlbum() {
+    await pickImage();
+  }
+
+  async function useSystemCamera() {
+    await pickImage('environment');
   }
 
   async function saveOriginal(photo?: QuickCameraShot) {

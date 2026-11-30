@@ -21,7 +21,7 @@ import { generatePromo, nextVariant, PROMO_VARIANT_COUNT, promoVariantLabel } fr
 import { setRewalkVoice } from '../core/rewalk';
 import { APP_VERSION } from '../core/version';
 import { THEME_OPTIONS } from '../core/themeRegistry';
-import { exportImage } from '../core/shareEnv';
+import { exportImage, canShareFiles, nativeShare } from '../core/shareEnv';
 import { createSyncPanel } from './syncPanel';
 import { eraseSyncState } from '../core/syncStore';
 import { openInstallGuide, installSettingsInfo } from './install';
@@ -30,6 +30,8 @@ import { defaultSafetySettings, saveSafetySettings, SAFETY_STORAGE_KEY } from '.
 import { resetBatteryCheckInState } from '../core/safetyMonitor';
 import { createSafetySettingsCard } from './safetySettings';
 import { el, icon, toast, confirmModal, filePicker, modal } from './helpers';
+import { isNativeShell } from '../core/platform';
+import { storagePersistenceResult } from '../core/storagePersistence';
 
 export function createSettingsView(navigate) {
   const view = el('div', { class: 'view', id: 'view-settings' });
@@ -412,9 +414,9 @@ export function createSettingsView(navigate) {
   renderSimBanner();
 
   const diagBtn = el('button', { class: 'btn sm' }, icon('download', 14), t('settings.diagLog'));
-  diagBtn.onclick = () => {
-    triggerDownload(exportDiagLog(), `roametch-diag-${Date.now()}.json`);
-    toast(t('settings.diagLogOk'), 'ok');
+  diagBtn.onclick = async () => {
+    const result = await triggerDownload(exportDiagLog(), `roametch-diag-${Date.now()}.json`);
+    if (result === 'downloaded' || result === 'shared') toast(t('settings.diagLogOk'), 'ok');
   };
 
   const debugCard = card('settings', t('settings.debug'),
@@ -599,6 +601,22 @@ export function createSettingsView(navigate) {
     }
   };
   const backupHealthLine = el('div', { class: 'small muted', style: { marginTop: '3px' } });
+  const nativeStorageStatus = el('div', { class: 'small', role: 'status' });
+  const nativeBackupNotice = isNativeShell()
+    ? el('div', { class: 'native-backup-notice' },
+      el('div', { class: 'native-backup-title' }, icon('shield', 17), t('settings.nativeBackupTitle')),
+      el('div', { class: 'small muted' }, t('settings.nativeBackupHint')),
+      nativeStorageStatus)
+    : null;
+  function renderNativeStorageStatus() {
+    const probe = storagePersistenceResult();
+    if (!probe) return;
+    const risky = probe.issues.length > 0;
+    nativeStorageStatus.textContent = t(risky ? 'settings.nativeStorageRisk' : 'settings.nativeStorageOk');
+    nativeStorageStatus.className = `small ${risky ? 'native-storage-risk' : 'native-storage-ok'}`;
+  }
+  if (isNativeShell()) on('storage:probed', renderNativeStorageStatus);
+  renderNativeStorageStatus();
   const backupBtn = el('button', { class: 'btn sm' }, icon('download', 14), t('trips.backup'));
   backupBtn.onclick = async () => {
     try { await exportBackupFlow(); refreshStorage(); }
@@ -789,7 +807,7 @@ export function createSettingsView(navigate) {
     el('div', { class: 'small faint', style: { marginBottom: '10px' } }, t('settings.dangerHint')),
     eraseBtn);
   const syncPanel = createSyncPanel();
-  const dataCard = card('database', t('settings.dataBackup'), storageLine, persistenceLine,
+  const dataCard = card('database', t('settings.dataBackup'), nativeBackupNotice, storageLine, persistenceLine,
     el('div', { class: 'row wrap', style: { marginTop: '8px' } }, persistBtn),
     el('div', { class: 'small faint', style: { margin: '5px 0 9px' } }, t('settings.storagePersistHint')),
     el('div', { class: 'sep' }),
@@ -855,7 +873,7 @@ export function createSettingsView(navigate) {
   function openPromoPreview(blob, filename, caption, variant) {
     let current = { blob, filename, caption, variant };
     let currentFile = new File([blob], filename, { type: 'image/png' });
-    const canShare = !!navigator.share && !!navigator.canShare?.({ files: [currentFile] });
+    const canShare = canShareFiles([currentFile]);
     let currentUrl = URL.createObjectURL(blob);
     let closed = false;
     const img = el('img', { class: 'promo-preview-img', src: currentUrl, alt: t('settings.promoPreviewAlt') });
@@ -941,17 +959,14 @@ export function createSettingsView(navigate) {
       if (res.mode === 'longpress') {
         img.src = res.dataUrl;
         toast(t('settings.promoLongPress'), 'warn');
-      } else {
+      } else if (res.mode === 'download' || res.mode === 'shared') {
         toast(t('settings.promoDownloaded'), 'ok');
       }
     };
     if (shareBtn) {
       shareBtn.onclick = async () => {
-        try {
-          await navigator.share({ title: t('promo.shareTitle'), text: current.caption, files: [currentFile] });
-        } catch (e) {
-          if (e?.name !== 'AbortError') saveBtn.click();
-        }
+        const shared = await nativeShare({ title: t('promo.shareTitle'), text: current.caption, files: [currentFile] });
+        if (!shared) saveBtn.click();
       };
     }
   }
