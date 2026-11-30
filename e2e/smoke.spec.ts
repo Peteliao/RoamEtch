@@ -268,7 +268,7 @@ test('six UI languages keep each complete slogan readable on one line', async ({
   expect(errors).toEqual([]);
 });
 
-test('promo preview lists 25 designs, advances and switches audiences', async ({ page }) => {
+test('promo preview lists 58 designs, advances and switches campaigns', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error' && !message.text().includes('Failed to load resource')) errors.push(message.text());
@@ -287,15 +287,17 @@ test('promo preview lists 25 designs, advances and switches audiences', async ({
   await expect(preview).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.promo-actions')).toHaveClass(/three/);
   await expectCompactPromoActions(page, 3);
-  await expect(select.locator('option')).toHaveCount(25);
+  await expect(select.locator('optgroup')).toHaveCount(3);
+  expect(await select.locator('optgroup').evaluateAll((groups) => groups.map((group) => group.children.length))).toEqual([8, 17, 33]);
+  await expect(select.locator('option')).toHaveCount(58);
   const first = Number(await preview.getAttribute('data-variant'));
   await page.getByRole('button', { name: '换一张', exact: true }).click();
-  await expect.poll(async () => Number(await preview.getAttribute('data-variant'))).toBe((first + 1) % 25);
+  await expect.poll(async () => Number(await preview.getAttribute('data-variant'))).toBe((first + 1) % 58);
 
   const previousSrc = await preview.getAttribute('src');
-  await select.selectOption('8');
-  await expect(preview).toHaveAttribute('data-variant', '8', { timeout: 30_000 });
-  await expect(select).toHaveValue('8');
+  await select.selectOption('25');
+  await expect(preview).toHaveAttribute('data-variant', '25', { timeout: 30_000 });
+  await expect(select).toHaveValue('25');
   expect(await preview.getAttribute('src')).not.toBe(previousSrc);
   const overflow = await page.locator('.modal-backdrop .modal').evaluate((node) => node.scrollWidth - node.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
