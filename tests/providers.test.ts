@@ -61,6 +61,18 @@ describe('Tianditu providers', () => {
     expect(style.sources.overlay.tiles[0]).toContain('https://maps.example.com/tianditu/cva_w/wmts?');
   });
 
+  it('expands single-string tile factories used by overlay layers', async () => {
+    const { expandTiles } = await import('../src/core/providers');
+    const urls = expandTiles({
+      tiles: () => 'https://t{s}.example.test/{z}/{x}/{y}.png',
+      subdomains: ['0', '1']
+    } as any);
+    expect(urls).toEqual([
+      'https://t0.example.test/{z}/{x}/{y}.png',
+      'https://t1.example.test/{z}/{x}/{y}.png'
+    ]);
+  });
+
   it('only exposes Tianditu basemaps after an application key is configured', async () => {
     const { regionState } = await import('../src/core/region');
     regionState.effective = 'cn';

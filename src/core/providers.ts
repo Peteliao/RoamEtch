@@ -133,7 +133,7 @@ function expandSubdomains(urls, subs) {
 export function expandTiles(provider, key?: any) {
   const credential = key === undefined && provider.requiresKey ? get(provider.requiresKey) : key;
   const raw = typeof provider.tiles === 'function' ? provider.tiles(credential) : provider.tiles;
-  return expandSubdomains(raw, provider.subdomains);
+  return expandSubdomains(Array.isArray(raw) ? raw : [raw], provider.subdomains);
 }
 
 export function vectorBgColor() {

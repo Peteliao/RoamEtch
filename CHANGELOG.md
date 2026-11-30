@@ -4,6 +4,15 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.21.1] - 2026-11-30
+
+### Fixed
+
+- Fixed poster and video export failures when Tianditu is selected by
+  normalizing single-URL overlay tile factories.
+- Fall back to clean vector artwork when Tianditu WMTS tiles are unavailable
+  or blocked by cross-origin restrictions.
+
 ## [3.21.0] - 2026-11-30
 
 ### Added

@@ -148,3 +148,41 @@ test('new node text and photo export without reselecting the trip and reach vide
   await expect.poll(() => page.evaluate(() => (window as any).__exportDrawProbe.desc)).toBeGreaterThan(0);
   await expect.poll(() => page.evaluate(() => (window as any).__exportDrawProbe.photoDraws)).toBeGreaterThan(0);
 });
+
+test('Tianditu share exports fall back cleanly when map tiles are unavailable', async ({ page }) => {
+  await blockExternal(page);
+  await page.goto('/?demo=1');
+  await page.waitForFunction(() => !!window.__lt);
+
+  const result = await page.evaluate(async () => {
+    const settings = await import('/src/core/settings.ts');
+    settings.set('tiandituAppKey', 'test-app-key');
+    const { generatePoster } = await import('/src/core/poster.ts');
+    const { generateTrackVideo } = await import('/src/core/trackVideo.ts');
+    const full = {
+      trip: { id: 'tianditu-share', name: '天地图分享', activity: 'hike', createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_000 },
+      segments: [{
+        id: 'tianditu-share-segment',
+        points: [
+          { lon: 120.1, lat: 30.1, t: 1_700_000_000_000 },
+          { lon: 120.2, lat: 30.2, t: 1_700_000_005_000 },
+          { lon: 120.3, lat: 30.3, t: 1_700_000_010_000 }
+        ]
+      }],
+      waypoints: [],
+      media: []
+    };
+    const privacy = { radius: 0, mode: 'all' as const, offset: false, hideSensitive: true };
+    const poster = await generatePoster(full, { basemapId: 'tianditu-vec', privacy });
+    const video = await generateTrackVideo(full, { basemapId: 'tianditu-vec', privacy, seconds: 10, music: 'random' });
+    return {
+      poster: { type: poster.blob?.type, size: poster.blob?.size, vector: poster.usedVectorFallback, width: poster.canvas.width, height: poster.canvas.height },
+      video: { type: video.mime, size: video.blob?.size, vector: video.usedVectorFallback, width: video.width, height: video.height }
+    };
+  });
+
+  expect(result.poster).toMatchObject({ type: 'image/png', vector: true, width: 1080, height: 1920 });
+  expect(result.poster.size).toBeGreaterThan(0);
+  expect(result.video).toMatchObject({ type: 'video/mp4', vector: true, width: 1080, height: 1920 });
+  expect(result.video.size).toBeGreaterThan(0);
+});
