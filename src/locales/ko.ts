@@ -1383,6 +1383,36 @@ const ko = {
     caption7: '방문한 도시가 지도를 밝힙니다 — RoamEtch / 迹刻\n\n연간 도시 발자국에 모든 방문지를 모아 밝혀진 지도로 만드세요. 영상 요약에는 기존 반복 음악을 무작위로 재생하는 내장 음악이 포함됩니다.\n\n경로와 사진은 기본적으로 내 기기에 저장됩니다. 가입이 필요 없습니다.\n{{url}}\n\n#RoamEtch #迹刻 #도시발자국 #올해의기록 #무작위음악',
     caption8: '선택한 것만 공유하고 나머지는 비공개로 두고 — RoamEtch / 迹刻\n\n시작/종료 개인정보 보호 원, 민감한 경유지 설정, 사진 EXIF 제거로 공유 범위를 결정하세요. 경로와 사진은 기본적으로 내 기기에 저장되며 전체 백업은 암호화할 수 있습니다. 클라우드 계정은 필요하지 않습니다.\n\n무료 오픈소스이며 6개 UI 언어를 지원합니다.\n{{url}}\n\n#RoamEtch #迹刻 #개인정보우선 #암호화백업 #민감정보'
   },
+  tripTransfer: {
+    sendAction: '분수 코드로 보내기', sendThis: '이 여행 보내기', sendHint: '여행을 하나 이상 선택해 오프라인 카메라 전송',
+    receiveAction: '스캔해 받기', receiveTitle: '여행 데이터 받기', sendTitle: '여행 데이터 보내기',
+    offlineTitle: '오프라인 분수 코드 전송', offlineDesc: '네트워크나 계정이 필요 없습니다. 여행을 선택하고 다른 기기에서 계속 스캔하면 놓친 QR 프레임을 자동으로 복구합니다.',
+    offlinePrivacy: '경로, 웨이포인트, 이름, 태그와 여행 정보만 전송하며 사진이나 영상은 포함하지 않습니다. 데이터는 서버를 거치지 않습니다.',
+    selectTitle: '보낼 여행 선택', selectedCount: '{{n}}개 선택', generate: '분수 코드 만들기',
+    selectionMissing: '선택한 여행을 찾을 수 없습니다. 다시 선택하세요.', sendGuide: '받는 기기에서 카메라를 열고 스캔하세요. QR이 계속 바뀌므로 이 화면을 앞에 두세요.',
+    qrAlt: '동적 여행 전송 분수 코드', noMedia: '여행 데이터만 · 사진 및 영상 제외', pause: '일시정지', resume: '계속', paused: '일시정지됨 — 받는 기기는 계속 기다릴 수 있습니다',
+    preparing: '여행 데이터 준비 중…', reading: '경로와 웨이포인트 읽는 중…', compressing: '압축 중… {{p}}%',
+    sending: '프레임 전송 중 · {{frames}}프레임 표시 · {{chunks}}블록', tripUnit: '여행',
+    stats: '{{trips}}여행 · {{points}}경로점 · {{waypoints}}웨이포인트 · {{size}}',
+    scanTitle: '여행 분수 코드 스캔', scanHint: '보내는 기기의 움직이는 QR을 프레임 안에 안정적으로 맞추세요', scanGuide: '모든 프레임을 찍을 필요가 없습니다. 계속 스캔하면 빠진 프레임을 복구합니다.',
+    starting: '카메라 시작 중…', cameraFail: '카메라를 사용할 수 없습니다. 기기와 브라우저 권한을 확인하세요.', cameraPermission: '카메라 권한이 꺼져 있습니다. 허용한 후 다시 시도하세요.',
+    waitingMetadata: '분수 코드를 인식했습니다. 전송 정보 읽는 중…', recovering: '데이터 복구 중 · {{received}}/{{total}} · {{p}}%',
+    verifying: '모든 프레임을 받았습니다. 무결성 확인 중…', mixedTransfer: '다른 전송 코드가 감지됐습니다. 받기를 다시 시작하세요.',
+    noFountainCode: '유효한 여행 분수 코드를 찾지 못했습니다. 보내는 기기의 QR에 맞춰 다시 시도하세요.',
+    from: '보낸 사람: {{name}}', receivedSummary: '{{trips}}여행 · {{points}}경로점 · {{waypoints}}웨이포인트 받음',
+    importHint: '가져올 여행을 선택하세요. 같은 ID의 여행은 기본으로 건너뛰며 기기 데이터를 덮어쓰지 않습니다.',
+    conflicts: '같은 ID의 여행 {{n}}개가 있습니다', copyConflicts: '중복 여행을 새 여행으로 복사',
+    copyConflictsHint: '기기의 기존 여행을 유지하고 받은 데이터에 새 ID를 부여합니다', copySuffix: ' (복사)',
+    importAction: '{{n}}여행 가져오기', importing: '여행을 원자적으로 가져오는 중…',
+    importedCount: '{{n}}개 가져옴', copiedCount: '{{n}}개 복사', skippedCount: '{{n}}개 건너뜀', cancelled: '전송을 취소했습니다',
+    failed: '전송에 실패했습니다. 다시 시도하세요.', tooLarge: '선택한 여행 데이터가 너무 큽니다. 여행을 줄인 후 다시 시도하세요.',
+    empty: '전송할 여행이 없습니다', invalid: '검증에 실패해 여행을 가져오지 않았습니다.', aborted: '전송을 취소했습니다',
+    errors: {
+      'trip-transfer-empty': '전송할 여행이 없습니다', 'trip-transfer-too-many-trips': '한 번에 최대 100여행을 전송할 수 있습니다',
+      'trip-transfer-too-large': '여행 데이터가 너무 큽니다. 나눠서 전송하세요.', 'trip-transfer-invalid': '데이터가 잘못됐거나 무결성 검사에 실패했습니다. 아무것도 저장되지 않았습니다.',
+      'trip-transfer-aborted': '전송을 취소했습니다', RangeError: '전송 한도를 초과했습니다. 여행을 줄이고 다시 시도하세요.'
+    }
+  },
   sync: {
     cardTitle: '기기 간 동기화',
     cardDesc: 'QR 코드로 두 기기를 연결해 완료한 여행, 경로, 경유지, 사진을 점진적으로 동기화합니다. 계정과 클라우드 기록은 없습니다.',

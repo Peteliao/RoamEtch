@@ -1394,6 +1394,36 @@ const zh = {
     caption7: '去过的城市，在地图上发光｜RoamEtch迹刻\n\n年度足迹点亮城市地图，把每一站收进旅行回忆；视频回顾内置随机配乐，每次播放一段自制循环音乐。\n\n轨迹与照片默认存于本机，无需注册。\n{{url}}\n\n#RoamEtch #迹刻 #城市足迹 #年度回顾 #随机配乐',
     caption8: '分享想要的，留住私密的｜RoamEtch迹刻\n\n起终点隐私圈、敏感节点隐藏与照片 EXIF 剥离，由你决定分享什么；轨迹与照片默认存于本机，整库备份可加密，无需云账户。\n\n免费开源，支持简体、繁體、English、日本語、한국어、Español。\n{{url}}\n\n#RoamEtch #迹刻 #隐私保护 #加密备份 #敏感信息'
   },
+  tripTransfer: {
+    sendAction: '喷泉码发送', sendThis: '发送此行程', sendHint: '单选或多选行程，离线动态扫码传输',
+    receiveAction: '扫码接收', receiveTitle: '接收行程数据', sendTitle: '发送行程数据',
+    offlineTitle: '离线喷泉码传输', offlineDesc: '无需网络或账号，选择行程后用另一台设备连续扫码。漏扫的二维码帧会自动补齐。',
+    offlinePrivacy: '仅传输轨迹、节点、名称、标签与行程信息；不包含照片或视频。数据不经过服务器。',
+    selectTitle: '选择要发送的行程', selectedCount: '已选 {{n}} 条', generate: '生成喷泉码',
+    selectionMissing: '所选行程已不存在，请重新选择', sendGuide: '让接收设备打开相机扫描。二维码会循环更新，请保持此页面在前台。',
+    qrAlt: '动态行程传输喷泉码', noMedia: '仅行程数据 · 不含照片与视频', pause: '暂停', resume: '继续', paused: '已暂停，接收端可继续等待',
+    preparing: '正在准备行程数据…', reading: '正在读取轨迹与节点…', compressing: '正在压缩… {{p}}%',
+    sending: '正在循环发送 · 已显示 {{frames}} 帧 · 数据块 {{chunks}}', tripUnit: '条行程',
+    stats: '{{trips}} 条行程 · {{points}} 个轨迹点 · {{waypoints}} 个节点 · {{size}}',
+    scanTitle: '扫描行程喷泉码', scanHint: '将发送设备的动态二维码放入框内，保持相机稳定', scanGuide: '无需逐帧拍齐，持续对准二维码即可自动补帧。',
+    starting: '正在启动相机…', cameraFail: '相机不可用，请检查设备或浏览器权限', cameraPermission: '相机权限未开启，请允许后重试',
+    waitingMetadata: '已识别喷泉码，正在读取传输信息…', recovering: '正在恢复数据 · {{received}}/{{total}} · {{p}}%',
+    verifying: '数据帧已收齐，正在校验完整性…', mixedTransfer: '检测到另一组传输码，请重新开始接收',
+    noFountainCode: '没有识别到有效的行程喷泉码，请对准发送设备的二维码重试',
+    from: '来自：{{name}}', receivedSummary: '收到 {{trips}} 条行程 · {{points}} 个轨迹点 · {{waypoints}} 个节点',
+    importHint: '请选择要导入的行程。重复行程默认跳过，不会覆盖本机数据。',
+    conflicts: '发现 {{n}} 条同 ID 行程', copyConflicts: '将重复行程复制为新行程',
+    copyConflictsHint: '保留本机原行程，并为传入数据生成新 ID', copySuffix: '（副本）',
+    importAction: '导入 {{n}} 条行程', importing: '正在原子导入行程…',
+    importedCount: '已导入 {{n}} 条', copiedCount: '已复制 {{n}} 条', skippedCount: '已跳过 {{n}} 条', cancelled: '已取消传输',
+    failed: '传输失败，请重试', tooLarge: '所选行程数据过大，请减少行程或轨迹后重试',
+    empty: '没有可传输的行程', invalid: '数据校验失败，未导入任何行程', aborted: '传输已取消',
+    errors: {
+      'trip-transfer-empty': '没有可传输的行程', 'trip-transfer-too-many-trips': '一次最多传输 100 条行程',
+      'trip-transfer-too-large': '行程数据过大，请分批传输', 'trip-transfer-invalid': '数据无效或完整性校验失败，未写入本机',
+      'trip-transfer-aborted': '传输已取消', RangeError: '数据超出传输限制，请减少行程后重试'
+    }
+  },
   sync: {
     cardTitle: '跨设备同步',
     cardDesc: '两台设备扫码直连，增量同步已完成的行程、轨迹、节点与照片；无账号、无云历史。',
@@ -3274,6 +3304,36 @@ const en = {
     caption6: 'Return from the background and keep recording — RoamEtch / 迹刻\n\nLocking the screen or backgrounding may pause GPS. When you return, location is re-armed and recording resumes in a new segment. Long gaps can be road-filled manually without rewriting original track samples.\n\nTracks and photos are stored on your device by default. No sign-up.\n{{url}}\n\n#RoamEtch #迹刻 #BackgroundGPS #TrackContinuity #GapRepair',
     caption7: 'The cities you visit light up the map — RoamEtch / 迹刻\n\nYour yearly city footprint gathers every stop on a lit map, while video recaps include built-in randomized music that shuffles an original looping track.\n\nTracks and photos are stored on your device by default. No sign-up.\n{{url}}\n\n#RoamEtch #迹刻 #CityFootprint #YearInReview #RandomMusic',
     caption8: 'Share what you choose, keep the rest private — RoamEtch / 迹刻\n\nStart/end privacy circles, sensitive-waypoint controls and stripped photo EXIF help you decide what to share. Tracks and photos are stored on your device by default, full backups can be encrypted, and no cloud account is needed.\n\nFree and open source, in Simplified and Traditional Chinese, English, Japanese, Korean and Spanish.\n{{url}}\n\n#RoamEtch #迹刻 #PrivacyFirst #EncryptedBackup #SensitiveData'
+  },
+  tripTransfer: {
+    sendAction: 'Send by fountain code', sendThis: 'Send this trip', sendHint: 'Select one or more trips for offline camera transfer',
+    receiveAction: 'Scan to receive', receiveTitle: 'Receive trip data', sendTitle: 'Send trip data',
+    offlineTitle: 'Offline fountain-code transfer', offlineDesc: 'No network or account needed. Select trips and scan continuously on the other device; missed QR frames are recovered automatically.',
+    offlinePrivacy: 'Transfers tracks, waypoints, names, tags and trip details only — no photos or videos. Data never passes through a server.',
+    selectTitle: 'Select trips to send', selectedCount: '{{n}} selected', generate: 'Create fountain code',
+    selectionMissing: 'The selected trip no longer exists. Select again.', sendGuide: 'Open the receiver camera and scan. The QR cycles continuously; keep this page in front.',
+    qrAlt: 'Animated trip fountain code', noMedia: 'Trip data only · no photos or videos', pause: 'Pause', resume: 'Resume', paused: 'Paused — the receiver can keep waiting',
+    preparing: 'Preparing trip data…', reading: 'Reading tracks and waypoints…', compressing: 'Compressing… {{p}}%',
+    sending: 'Cycling frames · {{frames}} shown · {{chunks}} blocks', tripUnit: 'trips',
+    stats: '{{trips}} trips · {{points}} track points · {{waypoints}} waypoints · {{size}}',
+    scanTitle: 'Scan trip fountain code', scanHint: 'Hold the sender’s animated QR steady inside the frame', scanGuide: 'No need to capture every frame — keep scanning and missing frames are recovered.',
+    starting: 'Starting camera…', cameraFail: 'Camera unavailable. Check the device and browser permissions.', cameraPermission: 'Camera permission is off. Allow it and retry.',
+    waitingMetadata: 'Fountain code found — reading transfer details…', recovering: 'Recovering data · {{received}}/{{total}} · {{p}}%',
+    verifying: 'All frames received — verifying integrity…', mixedTransfer: 'A different transfer code was detected. Start receiving again.',
+    noFountainCode: 'No valid trip fountain code found. Aim at the sender’s QR and retry.',
+    from: 'From: {{name}}', receivedSummary: '{{trips}} trips · {{points}} track points · {{waypoints}} waypoints received',
+    importHint: 'Choose trips to import. Existing trip IDs are skipped by default and local data is never overwritten.',
+    conflicts: '{{n}} trips already exist on this device', copyConflicts: 'Import duplicates as new trips',
+    copyConflictsHint: 'Keep local trips and assign new IDs to the incoming data', copySuffix: ' (copy)',
+    importAction: 'Import {{n}} trips', importing: 'Importing trips atomically…',
+    importedCount: '{{n}} imported', copiedCount: '{{n}} copied', skippedCount: '{{n}} skipped', cancelled: 'Transfer cancelled',
+    failed: 'Transfer failed. Please retry.', tooLarge: 'The selected trip data is too large. Reduce the selection and retry.',
+    empty: 'No trips available to transfer', invalid: 'Validation failed. No trips were imported.', aborted: 'Transfer cancelled',
+    errors: {
+      'trip-transfer-empty': 'No trips available to transfer', 'trip-transfer-too-many-trips': 'Transfer at most 100 trips at a time',
+      'trip-transfer-too-large': 'Trip data is too large. Transfer in smaller batches.', 'trip-transfer-invalid': 'Invalid data or failed integrity check. Nothing was written.',
+      'trip-transfer-aborted': 'Transfer cancelled', RangeError: 'Transfer limit exceeded. Reduce the selection and retry.'
+    }
   },
   sync: {
     cardTitle: 'Cross-device sync',

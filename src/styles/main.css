@@ -3037,6 +3037,58 @@ html.oled-lock #app { display: none !important; }
 }
 
 /* ---------- cross-device sync ---------- */
+.sync-offline {
+  margin: 14px 0; padding: 13px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--bg-input);
+}
+.sync-offline-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sync-offline-heading h4 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 14px; }
+.sync-offline-badge {
+  flex: none; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: 999px; color: var(--accent); font-size: 11px; font-weight: 650;
+}
+.sync-offline-desc { margin: 8px 0 10px; line-height: 1.55; }
+.sync-offline .sync-actions { margin-bottom: 0; }
+.trip-transfer-dialog { max-width: 500px; }
+.trip-transfer-dialog .m-body { max-height: min(70vh, 720px); overflow: auto; }
+.trip-transfer-select, .trip-transfer-sender, .trip-transfer-import, .trip-transfer-verifying { display: grid; gap: 12px; }
+.trip-transfer-select-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.trip-transfer-select-tools .sync-status { flex: 1 1 130px; padding: 6px 9px; font-size: 12px; }
+.trip-transfer-list { display: grid; gap: 7px; max-height: 380px; overflow: auto; padding-right: 2px; }
+.trip-transfer-pick {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 11px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); cursor: pointer;
+}
+.trip-transfer-pick:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.trip-transfer-pick.is-conflict { border-style: dashed; }
+.trip-transfer-pick input { flex: none; margin-top: 3px; accent-color: var(--accent); width: 18px; height: 18px; }
+.trip-transfer-pick-text { min-width: 0; display: grid; gap: 3px; }
+.trip-transfer-pick-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.transfer-guide { margin: 0; line-height: 1.55; }
+.transfer-stats { line-height: 1.5; }
+.transfer-sender { overflow-wrap: anywhere; }
+.transfer-subhint { display: block; margin-top: 3px; }
+.trip-transfer-qr-wrap {
+  justify-self: center; width: min(348px, 100%); padding: 10px; border-radius: var(--radius);
+  background: #fff; box-shadow: var(--shadow-2);
+}
+.trip-transfer-qr { display: block; width: 100% !important; height: auto !important; aspect-ratio: 1; }
+.trip-transfer-qr[hidden] { display: none; }
+.trip-transfer-sender .sync-status { text-align: center; }
+.trip-transfer-conflict { display: grid; gap: 9px; padding: 10px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.trip-transfer-conflict[hidden] { display: none; }
+.trip-transfer-copy-option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.trip-transfer-copy-option input { margin-top: 3px; accent-color: var(--accent); }
+.trip-transfer-verifying { justify-items: center; padding: 20px 0; text-align: center; }
+.trip-transfer-verifying .sync-status { width: 100%; }
+.trip-transfer-receive-error { display: grid; gap: 10px; }
+.trip-transfer-dialog .m-foot { flex-wrap: wrap; }
+.trip-transfer-dialog .m-foot .btn { flex: 1 1 auto; }
+@media (max-width: 560px) {
+  .sync-offline { padding: 11px; }
+  .trip-transfer-select-tools .btn { flex: 1 1 auto; }
+  .trip-transfer-dialog .m-body { max-height: 68vh; }
+}
 .sync-panel .sync-desc { margin: -2px 0 12px; line-height: 1.55; }
 .sync-name { margin-bottom: 8px; }
 .sync-fingerprint { color: var(--text-faint); word-break: break-all; margin-bottom: 10px; }

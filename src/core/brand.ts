@@ -84,6 +84,25 @@ export function drawQr(ctx: CanvasRenderingContext2D, url: string, x: number, y:
   drawQrLogo(ctx, x + size / 2, y + size / 2, size * 0.2, background);
 }
 
+/** Draw a logo-free H-level QR for dense animated data frames. */
+export function drawTransferQr(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, background = '#ffffff') {
+  const qr = qrcode(0, 'H');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const quiet = 4;
+  const cell = size / (n + quiet * 2);
+  const inset = (size - cell * n) / 2;
+  ctx.fillStyle = background;
+  ctx.fillRect(x, y, size, size);
+  ctx.fillStyle = '#000000';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (qr.isDark(r, c)) ctx.fillRect(x + inset + c * cell, y + inset + r * cell, cell + 0.25, cell + 0.25);
+    }
+  }
+}
+
 const SIG_KEYS = ['', 'Weak', 'Fair', 'Good', 'Strong'];
 
 /** 4 ascending bars + label; baseline is the text baseline, bars sit above it. */

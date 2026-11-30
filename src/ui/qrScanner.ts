@@ -11,6 +11,8 @@ export interface QrScannerLabels {
   starting?: string;
   cameraFail?: string;
   permission?: string;
+  continuous?: boolean;
+  statusText?: () => string;
 }
 
 export function openQrScanner(onResult: (text: string) => void, labels: QrScannerLabels = {}) {
@@ -26,6 +28,7 @@ export function openQrScanner(onResult: (text: string) => void, labels: QrScanne
   let timer = 0;
   let scanning = false;
   let lastFrame = 0;
+  let lastText = '';
 
   const video = el('video', { class: 'qr-scan-video', autoplay: '', playsinline: '', muted: '' }) as HTMLVideoElement;
   video.muted = true;
@@ -80,8 +83,19 @@ export function openQrScanner(onResult: (text: string) => void, labels: QrScanne
 
   function finish(text: string) {
     if (closed) return;
-    close();
+    if (!labels.continuous) {
+      close();
+      onResult(text);
+      return;
+    }
+    if (text === lastText) return;
+    lastText = text;
     onResult(text);
+    if (!closed && labels.statusText) {
+      status.hidden = false;
+      status.classList.remove('err');
+      status.textContent = labels.statusText();
+    }
   }
 
   function fail(message: string) {
