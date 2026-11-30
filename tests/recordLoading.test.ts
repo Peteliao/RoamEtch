@@ -151,7 +151,7 @@ vi.mock('../src/ui/editor', () => ({
 }));
 vi.mock('../src/ui/camera', () => ({ openCamera: mocks.openCamera }));
 vi.mock('../src/ui/history', () => ({
-  clearHistory: vi.fn(), backFromUIState: vi.fn(async () => {}), currentUIState: () => null,
+  clearHistory: vi.fn(), backFromUIState: vi.fn(async () => {}), clearForwardUIState: vi.fn(async () => {}), currentUIState: () => null,
   pushUIState: () => ({ id: 1 }), pushOverlayState: () => 2,
   removeOverlayState: vi.fn(async () => {}), onUIPop: () => vi.fn()
 }));
@@ -866,6 +866,16 @@ describe('record view bounded loading', () => {
       return event;
     }
 
+    function powerLockTouch(type: string, identifier: number, clientX: number) {
+      const touch = { identifier, clientX, clientY: 120 };
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperties(event, {
+        changedTouches: { value: [touch] },
+        touches: { value: type === 'touchend' ? [] : [touch] }
+      });
+      return event;
+    }
+
     it('enters manually from idle and restores the map, theme and wake lock on unlock', async () => {
       const { view, target } = await enterFromIdle();
 
@@ -888,6 +898,31 @@ describe('record view bounded loading', () => {
       expect(mocks.setThemeColorOverride).toHaveBeenLastCalledWith(null);
       expect(mocks.setThemeModeOverride).toHaveBeenLastCalledWith(null);
       expect(mocks.releaseWakeLock).toHaveBeenCalledTimes(1);
+    });
+
+    it('cancels edge touch navigation only while pocket lock is active', async () => {
+      const { view } = await enterFromIdle();
+      const dash = document.querySelector('#oled-dash') as HTMLElement;
+      const edgeStart = powerLockTouch('touchstart', 1, 2);
+      const edgeMove = powerLockTouch('touchmove', 1, 90);
+      const edgeEnd = powerLockTouch('touchend', 1, 90);
+      const centerStart = powerLockTouch('touchstart', 2, 180);
+
+      dash.dispatchEvent(edgeStart);
+      dash.dispatchEvent(edgeMove);
+      dash.dispatchEvent(edgeEnd);
+      dash.dispatchEvent(centerStart);
+
+      expect(edgeStart.defaultPrevented).toBe(true);
+      expect(edgeMove.defaultPrevented).toBe(true);
+      expect(edgeEnd.defaultPrevented).toBe(false);
+      expect(centerStart.defaultPrevented).toBe(false);
+
+      unlock();
+      await vi.waitFor(() => expect(view.isPowerLockActive()).toBe(false));
+      const afterExit = powerLockTouch('touchstart', 3, 2);
+      dash.dispatchEvent(afterExit);
+      expect(afterExit.defaultPrevented).toBe(false);
     });
 
     it('enters super power saver and exits only after two fingers hold for ten seconds', async () => {

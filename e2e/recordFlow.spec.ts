@@ -333,12 +333,42 @@ test('pocket lock is passive, keeps recording, and restores the same paused map 
 });
 
 test('super power saver stays true black and exits after a two-finger ten-second hold', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as any).__ltPopStates = [];
+    window.addEventListener('popstate', () => {
+      (window as any).__ltPopStates.push(history.state?.lt?.type || null);
+    }, true);
+  });
   await openRecording(page);
+  const beforeThemeColor = await page.locator('meta[name="theme-color"]').getAttribute('content');
   const beforePoints = await page.evaluate(() => window.__lt.recorder.rec.live?.pointCount || 0);
   await page.locator('.power-lock-entry').click();
   const button = page.locator('.ps-super-save');
   await expect(button).toBeVisible();
   await expect(button).toContainText('超级省电模式');
+  await expect(page.locator('#app')).toBeHidden();
+  expect(await page.locator('#app').evaluate((node) => getComputedStyle(node).display)).toBe('none');
+  await expect(page.locator('html')).not.toHaveClass(/super-power-save/);
+  const touchGuard = await page.evaluate(() => {
+    const dash = document.getElementById('oled-dash')!;
+    const fire = (type: string, clientX: number, identifier: number) => {
+      const touch = { identifier, clientX, clientY: 240 };
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperties(event, {
+        changedTouches: { value: [touch] },
+        touches: { value: type === 'touchend' ? [] : [touch] }
+      });
+      dash.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    return {
+      edgeStart: fire('touchstart', 2, 41),
+      edgeMove: fire('touchmove', 90, 41),
+      edgeEnd: fire('touchend', 90, 41),
+      centerStart: fire('touchstart', innerWidth / 2, 42)
+    };
+  });
+  expect(touchGuard).toEqual({ edgeStart: true, edgeMove: true, edgeEnd: false, centerStart: false });
   await button.click();
 
   const dash = page.locator('#oled-dash');
@@ -347,13 +377,37 @@ test('super power saver stays true black and exits after a two-finger ten-second
     standalone: document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.getAttribute('content'),
     style: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute('content'),
     viewportFit: document.querySelector('meta[name="viewport"]')?.getAttribute('content'),
-    color: document.querySelector('meta[name="theme-color"]')?.getAttribute('content')
+    color: document.querySelector('meta[name="theme-color"]')?.getAttribute('content'),
+    themeColorCount: document.querySelectorAll('meta[name="theme-color"]').length
   }));
   expect(statusBar).toEqual({
     standalone: 'yes',
     style: 'black-translucent',
     viewportFit: expect.stringContaining('viewport-fit=cover'),
-    color: '#000000'
+    color: '#000000',
+    themeColorCount: 1
+  });
+  const renderTree = await page.evaluate(() => {
+    const app = document.getElementById('app')!;
+    const dash = document.getElementById('oled-dash')!;
+    return {
+      rootClass: document.documentElement.classList.contains('super-power-save'),
+      rootBackground: getComputedStyle(document.documentElement).backgroundColor,
+      bodyBackground: getComputedStyle(document.body).backgroundColor,
+      appDisplay: getComputedStyle(app).display,
+      appRects: app.getClientRects().length,
+      dashOutsideApp: !app.contains(dash),
+      dashPosition: getComputedStyle(dash).position
+    };
+  });
+  expect(renderTree).toEqual({
+    rootClass: true,
+    rootBackground: 'rgb(0, 0, 0)',
+    bodyBackground: 'rgb(0, 0, 0)',
+    appDisplay: 'none',
+    appRects: 0,
+    dashOutsideApp: true,
+    dashPosition: 'fixed'
   });
   const black = await dash.evaluate((node) => ({
     background: getComputedStyle(node).backgroundColor,
@@ -365,8 +419,10 @@ test('super power saver stays true black and exits after a two-finger ten-second
   expect(black.children.every((visibility) => visibility === 'hidden')).toBe(true);
   expect(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.id)).toBe('oled-dash');
   await page.evaluate(() => history.back());
-  await page.waitForTimeout(200);
+  await expect.poll(() => page.evaluate(() => (window as any).__ltPopStates.at(-1))).toBe('oled');
   await expect(dash).toHaveClass(/super-power-save/);
+  await expect(page.locator('#app')).toBeHidden();
+  expect(await page.evaluate(() => history.state?.lt?.type)).toBe('oled');
 
   await dash.dispatchEvent('pointerdown', { pointerId: 11, pointerType: 'touch', clientX: 120, clientY: 300, buttons: 1 });
   await page.waitForTimeout(300);
@@ -388,6 +444,10 @@ test('super power saver stays true black and exits after a two-finger ten-second
   await dash.dispatchEvent('pointerup', { pointerId: 12, pointerType: 'touch', clientX: 300, clientY: 300, buttons: 0 });
 
   await expect(button).toBeVisible();
+  await expect(page.locator('html')).not.toHaveClass(/super-power-save/);
+  await expect(page.locator('#app')).toBeHidden();
+  expect(await page.locator('#app').evaluate((node) => getComputedStyle(node).display)).toBe('none');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#000000');
   expect(await page.evaluate(() => window.__lt.recorder.rec.status)).toBe('recording');
   await expect.poll(() => page.evaluate(() => window.__lt.recorder.rec.live?.pointCount || 0)).toBeGreaterThan(beforePoints);
   await page.locator('.ps-unlock').focus();
@@ -395,6 +455,25 @@ test('super power saver stays true black and exits after a two-finger ten-second
   await expect(page.locator('#oled-dash.active')).toHaveCount(0);
   await expect(dash).toHaveAttribute('aria-hidden', 'true');
   await expect(page.locator('html')).not.toHaveClass(/oled-lock/);
+  await expect(page.locator('html')).not.toHaveClass(/super-power-save/);
+  await expect(page.locator('#app')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => history.state?.lt?.type)).toBe('view');
+  expect(await page.evaluate(() => history.state?.lt?.view)).toBe('record');
+  expect(beforeThemeColor).not.toBeNull();
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', beforeThemeColor!);
+
+  await page.locator('.power-lock-entry').click();
+  await page.locator('.ps-super-save').click();
+  await expect(page.locator('html')).toHaveClass(/super-power-save/);
+  await page.evaluate(async () => {
+    const { setLanguage } = await import('/src/core/i18n.ts');
+    await setLanguage('en');
+  });
+  await expect(page.locator('html')).not.toHaveClass(/super-power-save/);
+  await expect(page.locator('html')).not.toHaveClass(/oled-lock/);
+  await expect(page.locator('#app')).toBeVisible();
+  await expect(page.locator('#oled-dash.active')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__lt.recorder.rec.status)).toBe('recording');
 });
 
 test('pocket lock brightness stays readable at its minimum and persists', async ({ page }) => {

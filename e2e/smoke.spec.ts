@@ -154,6 +154,12 @@ test('settings controls keep visible semi-transparent borders across themes and 
 });
 
 test('OLED pocket lock works while idle and restores the saved theme', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as any).__ltPopStates = [];
+    window.addEventListener('popstate', () => {
+      (window as any).__ltPopStates.push(history.state?.lt?.type || null);
+    }, true);
+  });
   await blockExternal(page);
   await page.goto('/');
   await gotoTab(page, 'record');
@@ -166,7 +172,19 @@ test('OLED pocket lock works while idle and restores the saved theme', async ({ 
   await entry.click();
   await expect(page.locator('#oled-dash')).toHaveClass(/active/);
   await expect(page.locator('html')).toHaveClass(/oled-lock/);
+  await expect(page.locator('#app')).toBeHidden();
   await expect.poll(() => page.evaluate(() => (window as any).__lt.theme.themeInfo().effective)).toBe('dark');
+  const edgePrevented = await page.evaluate(() => {
+    const event = new Event('touchstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'changedTouches', { value: [{ identifier: 7, clientX: 1, clientY: 180 }] });
+    document.getElementById('oled-dash')!.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(edgePrevented).toBe(true);
+  await page.evaluate(() => history.back());
+  await expect.poll(() => page.evaluate(() => (window as any).__ltPopStates.at(-1))).toBe('oled');
+  await expect(page.locator('#oled-dash')).toHaveClass(/active/);
+  await expect(page.locator('#app')).toBeHidden();
 
   const unlock = page.locator('#oled-dash .ps-unlock');
   const box = await unlock.boundingBox();
@@ -177,10 +195,17 @@ test('OLED pocket lock works while idle and restores the saved theme', async ({ 
   await page.mouse.up();
   await expect(page.locator('#oled-dash')).not.toHaveClass(/active/);
   await expect(page.locator('html')).not.toHaveClass(/oled-lock/);
+  await expect(page.locator('#app')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => history.state?.lt?.type)).toBe('view');
+  expect(await page.evaluate(() => history.state?.lt?.view)).toBe('record');
   expect(await page.evaluate(() => {
     const info = (window as any).__lt.theme.themeInfo();
     return { mode: info.mode, effective: info.effective };
   })).toEqual(before);
+  await page.evaluate(() => history.forward());
+  await expect.poll(() => page.evaluate(() => history.state?.lt?.type)).toBe('view');
+  expect(await page.evaluate(() => history.state?.lt?.view)).toBe('record');
+  await expect(page.locator('#view-record')).toHaveClass(/active/);
 });
 
 test('six UI languages keep each complete slogan readable on one line', async ({ page }) => {

@@ -923,9 +923,10 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .sig-txt { font-family: var(--font); font-size: 12px; font-weight: 600; color: var(--text-dim); letter-spacing: 0; }
 
 /* power-save lock: dim dashboard + hold-to-unlock */
-/* iOS 26+ derives the status bar tint from the page background. */
 html.oled-lock, html.oled-lock body, html.oled-lock #app { background: #000 !important; }
 html.oled-lock { color-scheme: dark; }
+/* Keep every OLED history snapshot black, including the normal lock fade-in. */
+html.oled-lock #app { display: none !important; }
 #oled-dash {
   --oled-primary: #c7c7c7; --oled-secondary: #929292; --oled-muted: #686868;
   --oled-accent: #227f69; --oled-track: #383838;

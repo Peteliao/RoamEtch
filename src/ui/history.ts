@@ -54,13 +54,21 @@ export function ownsUIState(id: number) {
   return currentUIState()?.id === id;
 }
 
-export function backFromUIState(id: number) {
+export function backFromUIState(id: number, steps = 1) {
   if (!ownsUIState(id)) return Promise.resolve();
   return new Promise<void>((resolve) => {
     pendingBacks++;
     pendingBackResolvers.push(resolve);
-    history.back();
+    if (steps === 1) history.back();
+    else history.go(-steps);
   });
+}
+
+export function clearForwardUIState() {
+  const current = currentUIState();
+  if (!current) return Promise.resolve();
+  const entry = pushUIState(current);
+  return backFromUIState(entry.id);
 }
 
 export function onUIPop(handler: (state: UIState | null, event: PopStateEvent) => boolean) {

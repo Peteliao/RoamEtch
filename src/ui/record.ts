@@ -27,7 +27,7 @@ import { appState, setActiveTrip } from './state';
 import { openWaypointModal, moveWaypoint, moveVertex, insertVertex, deleteVertex, undoEdit, redoEdit, histState } from './editor';
 import { el, icon, toast, modal, hasOpenOverlay } from './helpers';
 import { openCamera } from './camera';
-import { backFromUIState, currentUIState, pushUIState, pushOverlayState, removeOverlayState } from './history';
+import { backFromUIState, clearForwardUIState, currentUIState, pushUIState, pushOverlayState, removeOverlayState } from './history';
 import { loadSafetySettings } from '../core/safety';
 import { openSafetyCheckIn, sendSafetyNow } from './safety';
 
@@ -46,6 +46,9 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
   let powerLockBusy = false;
   let powerLockExitPromise = null;
   let powerLockEntry = null;
+  const powerLockHistoryDepth = 2;
+  const powerLockEdgeWidth = 24;
+  const powerLockEdgeTouches = new Set<number>();
   let stopFlowPromise = null;
   let resultSheet = null;
   let unlockGuardUntil = 0;
@@ -1872,6 +1875,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     if (!psActive || superPowerSaveActive || powerLockExitPromise || destroyed) return;
     resetSuperPowerSaveGesture();
     superPowerSaveActive = true;
+    document.documentElement.classList.add('super-power-save');
     ps.classList.add('super-power-save');
     ps.setAttribute('aria-label', t('record.superPowerSaveActive'));
     void requestWakeLock();
@@ -1884,6 +1888,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     }
     resetSuperPowerSaveGesture();
     superPowerSaveActive = false;
+    document.documentElement.classList.remove('super-power-save');
     ps.classList.remove('super-power-save');
     ps.removeAttribute('aria-label');
     if (guardUnlockClick) armUnlockGuard();
@@ -2038,6 +2043,46 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     renderSignal(oledSignal, L.acc);
   }
 
+  function onPowerLockTouchStart(e: TouchEvent) {
+    if (!psActive) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const edge = touch.clientX <= powerLockEdgeWidth || touch.clientX >= window.innerWidth - powerLockEdgeWidth;
+    if (!edge) return;
+    powerLockEdgeTouches.add(touch.identifier);
+    e.preventDefault();
+  }
+
+  function onPowerLockTouchMove(e: TouchEvent) {
+    if (!psActive || !powerLockEdgeTouches.size) return;
+    if ([...e.changedTouches].some((touch) => powerLockEdgeTouches.has(touch.identifier))) e.preventDefault();
+  }
+
+  function onPowerLockTouchEnd(e: TouchEvent) {
+    for (const touch of e.changedTouches) powerLockEdgeTouches.delete(touch.identifier);
+  }
+
+  function startPowerLockTouchGuard() {
+    document.addEventListener('touchstart', onPowerLockTouchStart, { capture: true, passive: false });
+    document.addEventListener('touchmove', onPowerLockTouchMove, { capture: true, passive: false });
+    document.addEventListener('touchend', onPowerLockTouchEnd, true);
+    document.addEventListener('touchcancel', onPowerLockTouchEnd, true);
+  }
+
+  function stopPowerLockTouchGuard() {
+    document.removeEventListener('touchstart', onPowerLockTouchStart, true);
+    document.removeEventListener('touchmove', onPowerLockTouchMove, true);
+    document.removeEventListener('touchend', onPowerLockTouchEnd, true);
+    document.removeEventListener('touchcancel', onPowerLockTouchEnd, true);
+    powerLockEdgeTouches.clear();
+  }
+
+  function restorePowerLockHistory() {
+    const state = currentUIState();
+    if (state?.type !== 'oled') return Promise.resolve();
+    return backFromUIState(state.id, powerLockHistoryDepth).then(clearForwardUIState);
+  }
+
   async function setPowerLock(on, options: { guardUnlockClick?: boolean } = {}) {
     if (on) {
       if (!canEnterPowerLock()) {
@@ -2062,6 +2107,10 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
         document.documentElement.classList.add('oled-lock');
         ps.setAttribute('aria-hidden', 'false');
         ps.classList.add('active');
+        startPowerLockTouchGuard();
+        // iOS can reveal the previous same-document snapshot before popstate runs.
+        // Keep an identical black lock entry behind the active one.
+        pushUIState({ type: 'oled' });
         pushUIState({ type: 'oled' });
         requestWakeLock();
         applyOledBrightness();
@@ -2095,6 +2144,8 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
       // first tap on the result sheet.
       if (options.guardUnlockClick !== false) armUnlockGuard();
       psActive = false;
+      stopPowerLockTouchGuard();
+      const historyRestore = restorePowerLockHistory();
       leaveSuperPowerSave(false);
       if (psSosStatusTimer !== null) window.clearTimeout(psSosStatusTimer);
       psSosStatusTimer = null;
@@ -2104,12 +2155,11 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
       document.documentElement.classList.remove('oled-lock');
       ps.setAttribute('aria-hidden', 'true');
       ps.classList.remove('active');
-      const state = currentUIState();
-      if (state?.type === 'oled') backFromUIState(state.id);
       if (rec.status !== 'recording') releaseWakeLock();
       mapContainer.style.display = '';
       const target = map;
       if (target && !target.destroyed) target.resumeRendering();
+      await historyRestore;
       return !!target && !target.destroyed;
     })().catch((e) => {
       console.error('power lock restore failed', e);
@@ -2407,7 +2457,10 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
       document.removeEventListener('visibilitychange', syncOledWeatherRotation);
       document.removeEventListener('visibilitychange', onSuperPowerSaveVisibility);
       resetSuperPowerSaveGesture();
+      stopPowerLockTouchGuard();
+      if (psActive) void restorePowerLockHistory();
       superPowerSaveActive = false;
+      document.documentElement.classList.remove('super-power-save');
       ps.classList.remove('super-power-save');
       ps.removeAttribute('aria-label');
       offBroadcast();

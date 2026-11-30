@@ -4,6 +4,15 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.18.1] - 2026-11-30
+
+### Fixed
+
+- Prevent iOS edge-swipe navigation from exposing the record panel inside OLED
+  pocket lock or Super power saver, and keep every lock history snapshot black.
+- Clear temporary OLED history entries on exit so stale lock states cannot be
+  reached again with the browser Forward action.
+
 ## [3.18.0] - 2026-11-30
 
 ### Changed
