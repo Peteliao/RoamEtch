@@ -286,6 +286,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 #app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+/* iOS standalone excludes the top inset from svh/dvh; lvh is the full screen. */
+@media (display-mode: standalone) {
+  html { height: 100vh; height: 100lvh; }
+  body, #app { height: 100%; }
+}
 button { font-family: inherit; }
 input, select, textarea { font-family: inherit; font-size: 14px; }
 ::-webkit-scrollbar { width: 6px; height: 6px; }

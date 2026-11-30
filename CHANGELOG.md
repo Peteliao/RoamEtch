@@ -4,6 +4,13 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.18.2] - 2026-11-30
+
+### Fixed
+
+- Fill the full screen in iOS standalone PWAs so the bottom navigation no longer
+  leaves a viewport-height gap above the Home Indicator.
+
 ## [3.18.1] - 2026-11-30
 
 ### Fixed
