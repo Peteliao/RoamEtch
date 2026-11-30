@@ -1,0 +1,131 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          XCODE_APP=""
+          for candidate in /Applications/Xcode_*.app; do
+            if [ -d "$candidate" ]; then
+              XCODE_APP="$candidate"
+            fi
+          done
+          if [ -z "$XCODE_APP" ]; then
+            XCODE_APP="/Applications/Xcode.app"
+          fi
+          sudo xcode-select --switch "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+          swift --version
+      - run: npm ci
+      - run: npm run build:app
+      - run: npx cap sync ios
+      - name: Detect iOS dependency manager
+        id: ios_deps
+        run: |
+          if [ -f ios/App/Podfile ]; then
+            echo "manager=cocoapods" >> "$GITHUB_OUTPUT"
+          elif [ -f ios/App/CapApp-SPM/Package.swift ]; then
+            echo "manager=spm" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Unable to detect Capacitor iOS dependency manager."
+            exit 1
+          fi
+      - name: Install CocoaPods dependencies
+        if: steps.ios_deps.outputs.manager == 'cocoapods'
+        working-directory: ios/App
+        run: pod install --repo-update
+      - name: Resolve Swift Package dependencies
+        if: steps.ios_deps.outputs.manager == 'spm'
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project ios/App/App.xcodeproj \
+            -scheme App
+      - name: Build unsigned iOS app
+        id: build
+        run: |
+          set -euo pipefail
+          BUILD_ROOT="$RUNNER_TEMP/roametch-ios-unsigned"
+          DERIVED_DATA="$BUILD_ROOT/DerivedData"
+          if [ "${{ steps.ios_deps.outputs.manager }}" = "cocoapods" ]; then
+            PROJECT_ARGS=(-workspace ios/App/App.xcworkspace)
+          else
+            PROJECT_ARGS=(-project ios/App/App.xcodeproj)
+          fi
+          xcodebuild "${PROJECT_ARGS[@]}" \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED_DATA" \
+            build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ONLY_ACTIVE_ARCH=NO \
+            ARCHS=arm64
+          APP_PATH="$DERIVED_DATA/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::Expected app not found at $APP_PATH"
+            exit 1
+          fi
+          echo "app_path=$APP_PATH" >> "$GITHUB_OUTPUT"
+      - name: Package unsigned IPA
+        id: package
+        env:
+          APP_PATH: ${{ steps.build.outputs.app_path }}
+        run: |
+          set -euo pipefail
+          OUTPUT_DIR="$RUNNER_TEMP/roametch-ios-unsigned/output"
+          mkdir -p "$OUTPUT_DIR/Payload"
+          cp -RP "$APP_PATH" "$OUTPUT_DIR/Payload/App.app"
+          rm -f "$OUTPUT_DIR/RoamEtch-ios-unsigned.ipa"
+          (
+            cd "$OUTPUT_DIR"
+            zip -qry RoamEtch-ios-unsigned.ipa Payload
+          )
+          echo "ipa_path=$OUTPUT_DIR/RoamEtch-ios-unsigned.ipa" >> "$GITHUB_OUTPUT"
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: roametch-ios-unsigned-${{ github.sha }}
+          path: ${{ steps.package.outputs.ipa_path }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Attach IPA to existing release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPA_PATH: ${{ steps.package.outputs.ipa_path }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$IPA_PATH" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            echo "No existing release for $GITHUB_REF_NAME; IPA remains available as a workflow artifact."
+          fi

@@ -4,6 +4,16 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.19.1] - 2026-11-30
+
+### Added
+
+- Added a GitHub Actions macOS workflow that builds and packages an unsigned iOS
+  IPA, with SPM/CocoaPods detection, downloadable artifacts, and optional Release
+  attachment for version tags.
+- Documented the unsigned iOS download, self-signing, certificate trust, location
+  permission, and free Apple ID expiry workflow.
+
 ## [3.19.0] - 2026-11-30
 
 ### Added

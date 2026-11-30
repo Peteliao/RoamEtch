@@ -126,6 +126,35 @@ Android 另声明相机、录音与音频设置权限，相机硬件标记为可
 分发或 App Store 上架时，应加入 Apple Developer Program，并使用 TestFlight/正式
 发布流程。免费签名也不免除后台定位权限、隐私说明和商店审核要求。
 
+## iOS 无签名 IPA 构建与安装
+
+`.github/workflows/build-ios.yml` 在 GitHub 官方 `macos-latest` runner 上使用 Node.js 22、
+可用的 Xcode 与 Swift Package Manager 构建未签名 IPA。当前 `ios/App` 没有 `Podfile`，工作流
+直接解析 `CapApp-SPM` 并构建 `App.xcodeproj`；如果将来切换到 CocoaPods，会自动执行
+`pod install` 并改用 `App.xcworkspace`。默认不读取或存储任何苹果开发者证书。
+
+- 手动触发：Actions → Build unsigned iOS IPA → Run workflow。
+- 标签触发：推送 `v*` 标签时自动构建；如果同名 GitHub Release 已存在，IPA 会作为 Release
+  附件上传，否则只保留为 Workflow Artifact。
+- 产物：Artifact 名为 `roametch-ios-unsigned-<sha>`，压缩包内文件为
+  `RoamEtch-ios-unsigned.ipa`，默认保留 14 天。
+
+Windows、Linux 或没有 Mac 的用户可按以下步骤安装：
+
+1. 从 Actions Artifact 或 Releases 下载 `RoamEtch-ios-unsigned.ipa`。未签名 IPA 不能直接
+   安装，必须先使用 SideStore、AltStore 或 Sideloadly 等工具，用自己的 Apple ID 重新签名。
+2. 在 Windows/Linux 电脑上运行所选签名工具，登录 Apple ID 并选择该 IPA，按工具提示把
+   RoamEtch 安装到 iPhone。免费 Apple ID 无需加入付费开发者计划，但会受签名额度与工具限制。
+3. 首次打开 RoamEtch 前，前往 iPhone 的 设置 → 通用 → VPN 与设备管理（旧系统可能显示为
+   设备管理），信任刚安装的开发者证书；随后再次打开 App。
+4. 前往 设置 → 隐私与安全性 → 定位服务 → RoamEtch，选择 始终，并按需开启 精确位置。
+   只有在“始终”授权下，iOS 才可能在锁屏后继续记录；系统省电模式、强制退出与后台调度
+   仍可能中断定位。
+
+免费 Apple ID 签名通常在 **7 天后过期**，需要在过期前重新签名并安装；重新安装可能移除
+本地数据，重要行程请先通过 App 内的加密备份或导出功能保留。需要长期稳定分发时，应使用
+付费 Apple Developer Program、TestFlight 或 App Store，而不是依赖免费签名。
+
 ## 任务二验证清单
 
 - [ ] `npm run build` 仍生成 `manifest.webmanifest`、`sw.js` 与 Workbox 资源。
