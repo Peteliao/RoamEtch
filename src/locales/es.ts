@@ -1,3 +1,5 @@
+import { PROMO_CAMPAIGN_LANGUAGE_RESOURCES } from '../core/promoCampaigns';
+
 const es = {
   app: {
     name: 'RoamEtch', tagline: 'Registrar · Analizar · Compartir',
@@ -1156,6 +1158,8 @@ const es = {
     labelOverview: 'Resumen', labelYear: 'Huella anual', labelMeet: 'Equipo en vivo', labelAnalysis: 'Análisis de actividad',
     labelVideo: 'Resumen en vídeo', labelRecovery: 'Continuidad del recorrido', labelCity: 'Huella de ciudades', labelPrivacy: 'Compartir con privacidad',
     audienceTag: 'PÚBLICO {{n}} / 17',
+    campaignTag: 'CAMPAÑA {{n}} / 33',
+    campaignCaptionBody: 'Gratis y de código abierto, en seis idiomas. Graba en el navegador o añádelo a la pantalla de inicio.',
     eyebrow: 'PRIMERO LO LOCAL · COPIA VERIFICADA · SIN CUENTA EN LA NUBE',
     headline1: 'Tus recorridos se quedan en el dispositivo',
     headline2: 'Tus viajes se convierten en historias',
@@ -1384,6 +1388,7 @@ const es = {
         caption: 'Una herramienta para registrar viajes y compartirlos con personas queridas — RoamEtch / 迹刻\n\nExporta un viaje como HTML autónomo para abrirlo en un navegador, o crea una imagen de huella anual con su pie de foto. Revisa primero los círculos de privacidad y los puntos de referencia sensibles; el HTML incluye el contenido que decidas exportar.\n\nGratis y de código abierto, con 6 idiomas de interfaz.\n{{url}}\n\n#RoamEtch #迹刻 #CompartirViaje #HuellaAnual #HTML'
       }
     },
+    campaign: PROMO_CAMPAIGN_LANGUAGE_RESOURCES.es,
     shareTitle: 'RoamEtch: tus viajes, guardados en el dispositivo',
     caption: 'Tus recorridos se quedan en el dispositivo. Tus viajes se convierten en historias — RoamEtch / 迹刻\n\nSin registro. Los viajes, las fotos y las huellas anuales se guardan en tu dispositivo por defecto; los mapas base, la elevación y otros servicios en línea se conectan cuando hace falta.\n\nHuella anual · favoritos, etiquetas y estadísticas anuales\nCopia verificada · SHA-256 comprobado, migración más sencilla\nEquipos cifrados · posiciones en vivo y chat del equipo\nResúmenes con música · música original en bucle en los vídeos exportados\n\nGratis y de código abierto, con 6 idiomas de interfaz. Registra desde el navegador o añádelo a la pantalla de inicio.\n{{url}}\n\n#RoamEtch #迹刻 #RegistroGPS #Senderismo #Ciclismo #CódigoAbierto',
     caption2: 'Un año de rutas, reunidas en una página — RoamEtch / 迹刻\n\nDistancia, ascenso, días al aire libre y los 12 meses se reúnen en tu huella anual. Exporta una imagen para compartir o un vídeo con música. La imagen anual contiene datos de resumen sin coordenadas precisas, recorridos ni fotos.\n\nLos recorridos y las fotos se guardan en tu dispositivo por defecto. Sin registro.\n{{url}}\n\n#RoamEtch #迹刻 #HuellaAnual #Senderismo #Ciclismo #CódigoAbierto',
@@ -1634,10 +1639,11 @@ const es = {
     promoPreviewAlt: 'Imagen promocional de RoamEtch',
     promoNext: 'Siguiente',
     promoVariant: 'Diseño promocional',
-    promoVariantHint: '8 diseños de funciones + 17 diseños por público, 25 en total',
+    promoVariantHint: '8 diseños de funciones + 17 diseños por público + 33 campañas a largo plazo, 58 en total',
     promoVariantGroup: 'Diseños de funciones',
     promoVariantAudienceGroup: 'Diseños por público · {{n}} / 17',
-    promoVariantIndex: 'Diseño {{n}} / 25',
+    promoVariantCampaignGroup: 'Campañas a largo plazo · {{n}} / 33',
+    promoVariantIndex: 'Diseño {{n}} / 58',
     promoDownload: 'Guardar imagen',
     promoShare: 'Compartir imagen',
     promoDownloaded: 'Imagen promocional guardada',

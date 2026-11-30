@@ -1,3 +1,5 @@
+import { PROMO_CAMPAIGN_LANGUAGE_RESOURCES } from '../core/promoCampaigns';
+
 const ko = {
   app: {
     name: 'RoamEtch',
@@ -1157,6 +1159,8 @@ const ko = {
     labelOverview: '개요', labelYear: '연간 발자국', labelMeet: '실시간 팀', labelAnalysis: '활동 분석',
     labelVideo: '영상 요약', labelRecovery: '경로 연속성', labelCity: '도시 발자국', labelPrivacy: '개인정보 보호 공유',
     audienceTag: '대상 {{n}} / 17',
+    campaignTag: '캠페인 {{n}} / 33',
+    campaignCaptionBody: '무료 오픈 소스, 6개 언어 지원. 브라우저에서 기록하거나 홈 화면에 추가하세요.',
     eyebrow: '로컬 우선 · 검증된 백업 · 클라우드 계정 불필요',
     headline1: '내 경로는 내 기기에',
     headline2: '내 여행은 이야기가 됩니다',
@@ -1385,6 +1389,7 @@ const ko = {
         caption: '소중한 사람과 여행을 공유하기 위한 기록 도구 — RoamEtch / 迹刻\n\n여행을 브라우저에서 열 수 있는 단독 HTML로 내보내거나 어울리는 설명이 있는 연간 발자국 이미지를 만드세요. 먼저 개인정보 보호 원과 민감한 경유지를 확인하세요. HTML에는 내보내기로 선택한 내용이 포함됩니다.\n\n무료 오픈소스이며 6개 UI 언어를 지원합니다.\n{{url}}\n\n#RoamEtch #迹刻 #여행공유 #연간발자국 #HTML'
       }
     },
+    campaign: PROMO_CAMPAIGN_LANGUAGE_RESOURCES.ko,
     shareTitle: 'RoamEtch — 내 여행은 내 기기에',
     caption: '내 경로는 내 기기에, 내 여행은 이야기가 됩니다 — RoamEtch / 迹刻\n\n가입 없이 사용하세요. 여행, 사진, 연간 발자국은 기본적으로 내 기기에 저장되며 지도, 고도, 기타 온라인 서비스는 필요할 때 연결됩니다.\n\n연간 발자국 · 즐겨찾기, 태그, 연간 통계\n검증된 백업 · SHA-256 확인으로 쉬운 이동\n암호화된 팀 · 실시간 위치와 팀 채팅\n음악이 있는 요약 영상 · 기존 반복 음악을 내보낸 영상에 담음\n\n무료 오픈소스이며 6개 UI 언어를 지원합니다. 브라우저에서 기록하거나 홈 화면에 추가하세요.\n{{url}}\n\n#RoamEtch #迹刻 #GPS기록 #하이킹 #자전거 #오픈소스',
     caption2: '1년의 경로를 한 페이지에 모았습니다 — RoamEtch / 迹刻\n\n거리, 상승, 야외 활동일, 12개월이 연간 발자국으로 집계됩니다. 공유 이미지나 음악이 있는 영상을 내보내세요. 연간 공유 이미지에는 정밀 좌표, 경로, 사진 없이 요약 데이터만 담깁니다.\n\n경로와 사진은 기본적으로 내 기기에 저장됩니다. 가입이 필요 없습니다.\n{{url}}\n\n#RoamEtch #迹刻 #연간발자국 #하이킹 #자전거 #오픈소스',
@@ -1632,10 +1637,11 @@ const ko = {
     promoPreviewAlt: 'RoamEtch 홍보 이미지',
     promoNext: '다음',
     promoVariant: '홍보 디자인',
-    promoVariantHint: '기능 디자인 8개 + 대상 디자인 17개, 총 25개',
+    promoVariantHint: '기능 디자인 8개 + 대상 디자인 17개 + 장기 캠페인 33개, 총 58개',
     promoVariantGroup: '기능 디자인',
     promoVariantAudienceGroup: '대상 디자인 · {{n}} / 17',
-    promoVariantIndex: '디자인 {{n}} / 25',
+    promoVariantCampaignGroup: '장기 캠페인 · {{n}} / 33',
+    promoVariantIndex: '디자인 {{n}} / 58',
     promoDownload: '이미지 저장',
     promoShare: '이미지 공유',
     promoDownloaded: '홍보 이미지를 저장했습니다',

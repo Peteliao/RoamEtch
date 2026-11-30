@@ -4,6 +4,19 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.21.0] - 2026-11-30
+
+### Added
+
+- Added 33 long-term promotional campaigns, bringing the library to 58 designs
+  with matching captions in all six supported languages.
+- Added grouped promo selection for feature, audience, and campaign designs.
+
+### Fixed
+
+- Preserve the geographic view when switching between GCJ-02 and WGS-84
+  basemaps by reprojecting the position marker, accuracy circle, and map center.
+
 ## [3.20.0] - 2026-11-30
 
 ### Added

@@ -7,6 +7,7 @@ import { t } from './i18n';
 import { effectiveTheme } from './theme';
 import { paintThemeBackground } from './themeRegistry';
 import { APP_VERSION } from './version';
+import { PROMO_CAMPAIGNS } from './promoCampaigns';
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Consolas, monospace';
@@ -72,7 +73,9 @@ function setFittedFont(
   ctx.font = `${weight} ${min}px ${family}`;
 }
 
-export const PROMO_VARIANT_COUNT = 8 + AUDIENCES.length;
+export const PROMO_AUDIENCE_COUNT = AUDIENCES.length;
+export const PROMO_CAMPAIGN_COUNT = PROMO_CAMPAIGNS.length;
+export const PROMO_VARIANT_COUNT = 8 + AUDIENCES.length + PROMO_CAMPAIGNS.length;
 let lastVariant = -1;
 
 function normalizeVariant(variant: number) {
@@ -86,11 +89,18 @@ export function nextVariant(variant: number) {
 
 function audienceAt(variant: number) {
   const index = normalizeVariant(variant) - 8;
-  return index >= 0 ? AUDIENCES[index] : null;
+  return index >= 0 && index < AUDIENCES.length ? AUDIENCES[index] : null;
+}
+
+function campaignAt(variant: number) {
+  const index = normalizeVariant(variant) - 25;
+  return index >= 0 && index < PROMO_CAMPAIGNS.length ? PROMO_CAMPAIGNS[index] : null;
 }
 
 export function promoVariantLabel(variant: number) {
   const v = normalizeVariant(variant);
+  const campaign = campaignAt(v);
+  if (campaign) return t(`promo.campaign.${campaign.id}.label`);
   const audience = audienceAt(v);
   return audience ? t(`promo.audience.${audience.key}.label`) : t(BASE_LABEL_KEYS[v]);
 }
@@ -1442,6 +1452,24 @@ function audienceCopy(variant: number): AudienceCopy {
   };
 }
 
+type CampaignCopy = {
+  label: string; eyebrow: string; l1: string; l2: string; s1: string;
+  features: [string, string, string]; cta: string;
+};
+
+function campaignCopy(variant: number): CampaignCopy {
+  const campaign = campaignAt(variant)!;
+  const prefix = `promo.campaign.${campaign.id}`;
+  return {
+    label: t(`${prefix}.label`),
+    eyebrow: t('promo.campaignTag', { n: variant - 24 }),
+    l1: t(`${prefix}.headline1`), l2: t(`${prefix}.headline2`),
+    s1: t(`${prefix}.sub1`),
+    features: [t(`${prefix}.feature1`), t(`${prefix}.feature2`), t(`${prefix}.feature3`)],
+    cta: t('promo.cta')
+  };
+}
+
 function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines = 2) {
   const tokens = text.includes(' ') ? text.split(/\s+/) : Array.from(text);
   const lines: string[] = [];
@@ -2147,6 +2175,467 @@ function drawLovedAudience(ctx: CanvasRenderingContext2D, P, highContrast: boole
   });
 }
 
+function drawRepairCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  drawMapTexture(ctx, x + 12, y + 12, w - 24, h - 24, P, highContrast);
+  const raw = [[x + 70, y + h - 54], [x + 154, y + h - 116], [x + 214, y + 92], [x + 344, y + 206], [x + 472, y + 74], [x + 650, y + h - 52]];
+  ctx.lineCap = 'round';
+  smoothPath(ctx, raw);
+  ctx.strokeStyle = rgba(P.amber, 0.72);
+  ctx.lineWidth = 6;
+  ctx.setLineDash([9, 10]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const clean = [raw[0], raw[1], [x + 276, y + 118], raw[3], [x + 528, y + 122], raw[5]];
+  smoothPath(ctx, clean);
+  ctx.strokeStyle = P.accent;
+  ctx.lineWidth = 8;
+  ctx.stroke();
+  raw.slice(1, -1).forEach(([px, py], i) => drawAudienceNode(ctx, P, px, py, String(i + 1), i === 1 || i === 3 ? P.amber : P.accent, 18));
+  drawPill(ctx, P, highContrast, 'SNAPSHOT', x + 24, y + 22, 38);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = P.muted;
+  ctx.font = `700 17px ${MONO}`;
+  ctx.fillText('RAW → CLEAN', x + w - 28, y + h - 24);
+  ctx.textAlign = 'left';
+}
+
+function drawFilterCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  const labels = ['DATE RANGE', 'DISTANCE', 'ASCENT', 'PHOTOS', 'PLACE'];
+  let fx = x + 24;
+  labels.forEach((label, i) => {
+    if (i === 3) fx = x + 24;
+    const width = drawPill(ctx, P, highContrast, label, fx, y + 20 + (i >= 3 ? 46 : 0), 36);
+    fx += width + 10;
+  });
+  const rows = ['CITY WALK', 'WEEKEND RIDE', 'TRAIL DAY', 'ROAD TRIP', 'NIGHT RUN'];
+  rows.forEach((label, i) => {
+    const ry = y + 92 + i * 34;
+    roundRectPath(ctx, x + 26, ry, w - 52, 28, 9);
+    ctx.fillStyle = i === 2 ? P.accentSoft : (highContrast ? P.panel : P.cellBg);
+    ctx.fill();
+    ctx.strokeStyle = i === 2 ? P.accentLine : P.grid;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x + 44, ry + 14, 6, 0, Math.PI * 2);
+    ctx.fillStyle = i === 2 ? P.accent : P.grid;
+    ctx.fill();
+    ctx.fillStyle = i === 2 ? P.accent : secondaryInk(P, highContrast);
+    ctx.font = `${i === 2 ? 700 : 500} 15px ${MONO}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(label, x + 62, ry + 20);
+    ctx.fillStyle = P.muted;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${(i + 1) * 12}.4 km`, x + w - 40, ry + 20);
+  });
+  ctx.textAlign = 'left';
+}
+
+function drawCompareCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  drawMapTexture(ctx, x + 12, y + 12, w * 0.7, h - 24, P, highContrast);
+  const a = [[x + 64, y + h - 50], [x + 168, y + 198], [x + 292, y + 86], [x + 410, y + 170], [x + 536, y + 52]];
+  const b = [[x + 64, y + h - 50], [x + 176, y + 214], [x + 306, y + 112], [x + 398, y + 196], [x + 536, y + 52]];
+  smoothPath(ctx, a);
+  ctx.strokeStyle = P.accent;
+  ctx.lineWidth = 7;
+  ctx.stroke();
+  smoothPath(ctx, b);
+  ctx.strokeStyle = P.amber;
+  ctx.lineWidth = 5;
+  ctx.setLineDash([10, 8]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  a.forEach(([px, py], i) => {
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(b[i][0], b[i][1]);
+    ctx.strokeStyle = rgba(P.text, 0.32);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  });
+  const sx = x + w * 0.74;
+  drawMiniFile(ctx, P, highContrast, sx, y + 34, w * 0.23, 116, 'P95');
+  ctx.fillStyle = P.accent;
+  ctx.font = `800 34px ${SPORT_FONT}`;
+  ctx.fillText('1.8%', sx + 18, y + 110);
+  drawMiniFile(ctx, P, highContrast, sx, y + 170, w * 0.23, 116, 'COVER');
+  ctx.fillStyle = P.text;
+  ctx.font = `800 34px ${SPORT_FONT}`;
+  ctx.fillText('98.6%', sx + 18, y + 246);
+}
+
+function drawLayersCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  drawMapTexture(ctx, x + 12, y + 12, w - 260, h - 24, P, highContrast);
+  const routes = [
+    { color: P.accent, points: [[x + 52, y + h - 50], [x + 158, y + 180], [x + 280, y + 86], [x + 430, y + 166]] },
+    { color: P.amber, points: [[x + 52, y + 86], [x + 190, y + 126], [x + 286, y + h - 52], [x + 430, y + 166]] },
+    { color: P.text, points: [[x + 74, y + 220], [x + 230, y + 220], [x + 366, y + 64]] }
+  ];
+  routes.forEach(({ color, points }) => {
+    smoothPath(ctx, points);
+    ctx.strokeStyle = rgba(color, 0.9);
+    ctx.lineWidth = 6;
+    ctx.stroke();
+  });
+  for (let i = 0; i < 3; i++) {
+    const ly = y + 48 + i * 70;
+    roundRectPath(ctx, x + w - 224, ly, 196, 54, 14);
+    ctx.fillStyle = highContrast ? P.panel : P.cellBg;
+    ctx.fill();
+    ctx.strokeStyle = P.grid;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x + w - 198, ly + 27, 9, 0, Math.PI * 2);
+    ctx.fillStyle = routes[i].color;
+    ctx.fill();
+    ctx.fillStyle = P.text;
+    ctx.font = `700 16px ${MONO}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(`TRACK 0${i + 1}`, x + w - 176, ly + 33);
+  }
+  ctx.textAlign = 'left';
+}
+
+function drawStoryCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  ctx.strokeStyle = P.accentLine;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x + 110, y + 66);
+  ctx.lineTo(x + 110, y + h - 58);
+  ctx.stroke();
+  const days = ['DAY 01', 'DAY 02', 'DAY 03'];
+  days.forEach((day, i) => {
+    const cy = y + 46 + i * 92;
+    drawAudienceNode(ctx, P, x + 110, cy + 28, String(i + 1), i === 1 ? P.amber : P.accent, 19);
+    roundRectPath(ctx, x + 160, cy, w - 192, 76, 16);
+    ctx.fillStyle = highContrast ? P.panel : P.cellBg;
+    ctx.fill();
+    ctx.strokeStyle = P.grid;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    drawSyntheticPhoto(ctx, x + 172, cy + 10, 92, 56, P, highContrast);
+    ctx.fillStyle = P.accent;
+    ctx.font = `700 15px ${MONO}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(day, x + 282, cy + 28);
+    ctx.fillStyle = P.text;
+    ctx.font = `600 17px ${FONT}`;
+    ctx.fillText(`${18 - i * 3}.4 km · ${i + 2} waypoints`, x + 282, cy + 54);
+  });
+  ctx.textAlign = 'left';
+}
+
+function drawWeatherCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  const cx = x + 138, cy = y + 112;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+  ctx.fillStyle = rgba(P.amber, 0.2);
+  ctx.fill();
+  ctx.strokeStyle = P.amber;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 68, cy + Math.sin(a) * 68);
+    ctx.lineTo(cx + Math.cos(a) * 82, cy + Math.sin(a) * 82);
+    ctx.stroke();
+  }
+  ctx.fillStyle = P.text;
+  ctx.font = `800 70px ${SPORT_FONT}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('18°', x + 262, y + 132);
+  ctx.fillStyle = P.muted;
+  ctx.font = `600 18px ${MONO}`;
+  ctx.fillText('NOWCAST · LOCAL CACHE', x + 264, y + 166);
+  const bars = [0.32, 0.46, 0.38, 0.62, 0.58, 0.82, 0.7, 0.52];
+  const base = y + h - 52, left = x + 38, right = x + w - 38;
+  ctx.strokeStyle = P.grid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(left, base);
+  ctx.lineTo(right, base);
+  ctx.stroke();
+  bars.forEach((v, i) => {
+    const bw = (right - left) / bars.length - 14;
+    const bh = v * 92;
+    roundRectPath(ctx, left + i * ((right - left) / bars.length), base - bh, bw, bh, 7);
+    ctx.fillStyle = i === 5 ? P.amber : P.accent;
+    ctx.fill();
+  });
+}
+
+function drawSyncCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  const device = (dx: number, label: string) => {
+    roundRectPath(ctx, dx, y + 34, 154, 216, 24);
+    ctx.fillStyle = highContrast ? P.panel : P.cellBg;
+    ctx.fill();
+    ctx.strokeStyle = P.accentLine;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = P.accent;
+    ctx.font = `800 34px ${SPORT_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(label, dx + 77, y + 146);
+    ctx.fillStyle = P.muted;
+    ctx.font = `600 13px ${MONO}`;
+    ctx.fillText('LOCAL DB', dx + 77, y + 182);
+  };
+  device(x + 52, 'A');
+  device(x + w - 206, 'B');
+  ctx.strokeStyle = P.accent;
+  ctx.lineWidth = 5;
+  ctx.setLineDash([10, 9]);
+  ctx.beginPath();
+  ctx.moveTo(x + 224, y + 112);
+  ctx.lineTo(x + w - 224, y + 112);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(x + w - 240, y + 100);
+  ctx.lineTo(x + w - 224, y + 112);
+  ctx.lineTo(x + w - 240, y + 124);
+  ctx.stroke();
+  drawLock(ctx, x + w / 2 - 16, y + 70, 32, P.amber);
+  ctx.fillStyle = P.text;
+  ctx.font = `700 17px ${MONO}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('ENCRYPTED · INCREMENTAL', x + w / 2, y + 184);
+  ctx.textAlign = 'left';
+}
+
+function drawSafetyCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  const cx = x + 150, cy = y + h / 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+  ctx.fillStyle = rgba(P.accent, 0.1);
+  ctx.fill();
+  ctx.strokeStyle = P.accent;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  drawLock(ctx, cx - 25, cy - 36, 50, P.accent);
+  ctx.strokeStyle = P.accent;
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - 28, cy + 30);
+  ctx.lineTo(cx - 6, cy + 50);
+  ctx.lineTo(cx + 36, cy + 10);
+  ctx.stroke();
+  const rows = ['CHECK-IN SENT', 'CONTACT READY', 'SOS VIBRATION'];
+  rows.forEach((label, i) => {
+    const ry = y + 48 + i * 66;
+    roundRectPath(ctx, x + 300, ry, w - 336, 48, 14);
+    ctx.fillStyle = i === 0 ? P.accentSoft : (highContrast ? P.panel : P.cellBg);
+    ctx.fill();
+    ctx.strokeStyle = i === 0 ? P.accentLine : P.grid;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x + 326, ry + 24, 8, 0, Math.PI * 2);
+    ctx.fillStyle = i === 0 ? P.accent : P.amber;
+    ctx.fill();
+    ctx.fillStyle = P.text;
+    ctx.font = `700 16px ${MONO}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(label, x + 348, ry + 30);
+  });
+  ctx.textAlign = 'left';
+}
+
+function drawBellCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  const channels = ['WEBHOOK', 'TELEGRAM', 'SMTP', 'NTFY'];
+  channels.forEach((label, i) => {
+    const cx = x + 34 + (i % 2) * (w / 2);
+    const cy = y + 30 + Math.floor(i / 2) * 116;
+    roundRectPath(ctx, cx, cy, w / 2 - 48, 96, 18);
+    ctx.fillStyle = highContrast ? P.panel : P.cellBg;
+    ctx.fill();
+    ctx.strokeStyle = i === 2 ? P.accentLine : P.grid;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + 42, cy + 48, 22, 0, Math.PI * 2);
+    ctx.fillStyle = i === 2 ? P.accent : P.accentSoft;
+    ctx.fill();
+    ctx.fillStyle = i === 2 ? P.panel : P.accent;
+    ctx.font = `800 16px ${SPORT_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(label[0], cx + 42, cy + 54);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = P.text;
+    ctx.font = `700 17px ${MONO}`;
+    ctx.fillText(label, cx + 78, cy + 44);
+    ctx.fillStyle = P.muted;
+    ctx.font = `500 14px ${FONT}`;
+    ctx.fillText(i === 2 ? 'relay preset' : 'local credential', cx + 78, cy + 68);
+  });
+  ctx.textAlign = 'left';
+}
+
+function drawBatteryCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  const levels = [100, 95, 90, 85];
+  levels.forEach((level, i) => {
+    const bx = x + 38 + i * ((w - 76) / 4), by = y + 54, bw = (w - 100) / 4, bh = 148;
+    roundRectPath(ctx, bx, by, bw, bh, 18);
+    ctx.fillStyle = highContrast ? P.panel : P.cellBg;
+    ctx.fill();
+    ctx.strokeStyle = P.grid;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const inner = bh - 22;
+    const fill = inner * level / 100;
+    roundRectPath(ctx, bx + 10, by + bh - 11 - fill, bw - 20, fill, 9);
+    ctx.fillStyle = level <= 85 ? P.amber : P.accent;
+    ctx.fill();
+    ctx.fillStyle = P.text;
+    ctx.font = `800 30px ${SPORT_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(`${level}%`, bx + bw / 2, by + bh + 38);
+  });
+  ctx.fillStyle = P.muted;
+  ctx.font = `600 15px ${MONO}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('BASELINE → −5% → −10% → −15%', x + w / 2, y + h - 18);
+  ctx.textAlign = 'left';
+}
+
+function drawPerformanceCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  const cols = 24, rows = 9, gap = 7;
+  const left = x + 30, top = y + 34, cw = (w - 60 - gap * (cols - 1)) / cols, ch = 9;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      ctx.beginPath();
+      ctx.arc(left + c * (cw + gap) + cw / 2, top + r * (ch + gap), 2.4, 0, Math.PI * 2);
+      ctx.fillStyle = (r + c) % 7 === 0 ? P.amber : rgba(P.accent, 0.35 + ((r * cols + c) % 5) * 0.1);
+      ctx.fill();
+    }
+  }
+  const base = y + h - 48, right = x + w - 40;
+  ctx.strokeStyle = P.grid;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(x + 40, base);
+  ctx.lineTo(right, base);
+  ctx.stroke();
+  smoothPath(ctx, [[x + 40, base], [x + 150, y + 198], [x + 260, y + 166], [x + 380, y + 126], [x + 500, y + 146], [right, y + 92]]);
+  ctx.strokeStyle = P.accent;
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.fillStyle = P.text;
+  ctx.font = `800 66px ${SPORT_FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillText('1M', right, y + 86);
+  ctx.fillStyle = P.muted;
+  ctx.font = `700 15px ${MONO}`;
+  ctx.fillText('POINTS · WORKER · PAGED', right, y + 112);
+  ctx.textAlign = 'left';
+}
+
+function drawSaverCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  roundRectPath(ctx, x + w / 2 - 112, y + 18, 224, h - 36, 30);
+  ctx.fillStyle = '#000000';
+  ctx.fill();
+  ctx.strokeStyle = highContrast ? P.text : P.accentLine;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + w / 2, y + 104, 38, 0, Math.PI * 2);
+  ctx.fillStyle = '#000000';
+  ctx.fill();
+  ctx.strokeStyle = P.accent;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.fillStyle = P.accent;
+  ctx.font = `800 28px ${MONO}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('02:14', x + w / 2, y + 174);
+  ctx.fillStyle = '#8a8a8a';
+  ctx.font = `600 14px ${MONO}`;
+  ctx.fillText('RECORDING', x + w / 2, y + 202);
+  ctx.textAlign = 'left';
+}
+
+function drawNativeCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  const px = x + 54, py = y + 22, pw = 168, ph = h - 44;
+  roundRectPath(ctx, px, py, pw, ph, 24);
+  ctx.fillStyle = highContrast ? P.panel : P.cellBg;
+  ctx.fill();
+  ctx.strokeStyle = P.accentLine;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = P.text;
+  ctx.font = `800 26px ${SPORT_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('APP', px + pw / 2, py + 72);
+  for (let i = 0; i < 5; i++) {
+    roundRectPath(ctx, px + 28, py + 100 + i * 24, pw - 56, 14, 7);
+    ctx.fillStyle = i === 4 ? P.amber : P.accentSoft;
+    ctx.fill();
+  }
+  const layers = ['NATIVE SERVICE', 'DURABLE QUEUE', 'WEB FALLBACK'];
+  layers.forEach((label, i) => {
+    const ly = y + 44 + i * 74;
+    roundRectPath(ctx, x + 290, ly, w - 330, 54, 14);
+    ctx.fillStyle = i === 1 ? P.accentSoft : (highContrast ? P.panel : P.cellBg);
+    ctx.fill();
+    ctx.strokeStyle = i === 1 ? P.accentLine : P.grid;
+    ctx.stroke();
+    ctx.fillStyle = i === 1 ? P.accent : P.text;
+    ctx.font = `700 16px ${MONO}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(label, x + 312, ly + 33);
+  });
+  ctx.textAlign = 'left';
+}
+
+function drawIosCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  drawMiniFile(ctx, P, highContrast, x + 34, y + 30, 218, 214, 'IPA');
+  ctx.fillStyle = P.accent;
+  ctx.font = `800 46px ${SPORT_FONT}`;
+  ctx.fillText('iOS', x + 58, y + 178);
+  const steps = ['MACOS RUNNER', 'UNSIGNED BUILD', 'ARTIFACT'];
+  steps.forEach((label, i) => {
+    const sy = y + 34 + i * 76;
+    drawAudienceNode(ctx, P, x + 324, sy + 22, String(i + 1), i === 2 ? P.amber : P.accent, 18);
+    roundRectPath(ctx, x + 362, sy, w - 400, 46, 12);
+    ctx.fillStyle = highContrast ? P.panel : P.cellBg;
+    ctx.fill();
+    ctx.strokeStyle = P.grid;
+    ctx.stroke();
+    ctx.fillStyle = P.text;
+    ctx.font = `700 15px ${MONO}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(label, x + 380, sy + 29);
+  });
+  ctx.textAlign = 'left';
+}
+
+function drawTiandituCampaign(ctx: CanvasRenderingContext2D, P, highContrast: boolean, x: number, y: number, w: number, h: number) {
+  drawMapTexture(ctx, x + 12, y + 12, w - 24, h - 24, P, highContrast);
+  const nodes = [
+    { px: x + 118, py: y + 142, label: 'tk', color: P.accent },
+    { px: x + w / 2, py: y + 78, label: 'PX', color: P.amber },
+    { px: x + w - 118, py: y + 150, label: 'sk', color: P.text }
+  ];
+  ctx.strokeStyle = P.accentLine;
+  ctx.lineWidth = 4;
+  ctx.setLineDash([9, 8]);
+  ctx.beginPath();
+  ctx.moveTo(nodes[0].px, nodes[0].py);
+  ctx.lineTo(nodes[1].px, nodes[1].py);
+  ctx.lineTo(nodes[2].px, nodes[2].py);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  nodes.forEach(({ px, py, label, color }) => drawAudienceNode(ctx, P, px, py, label, color, 28));
+  ctx.fillStyle = P.muted;
+  ctx.font = `600 14px ${MONO}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('BROWSER', nodes[0].px, nodes[0].py + 54);
+  ctx.fillText('YOUR PROXY', nodes[1].px, nodes[1].py - 48);
+  ctx.fillText('SERVER ONLY', nodes[2].px, nodes[2].py + 54);
+  ctx.textAlign = 'left';
+}
+
 function drawAudienceArt(ctx: CanvasRenderingContext2D, P, highContrast: boolean, visual: string, x: number, y: number, w: number, h: number) {
   const renderers = {
     privacy: drawPrivacyAudience, crew: drawCrewAudience, creator: drawCreatorAudience,
@@ -2154,7 +2643,12 @@ function drawAudienceArt(ctx: CanvasRenderingContext2D, P, highContrast: boolean
     commute: drawCommuteAudience, family: drawFamilyAudience, overland: drawOverlandAudience,
     event: drawEventAudience, field: drawFieldAudience, data: drawDataAudience,
     yearly: drawYearlyAudience, oled: drawOledAudience, walk: drawWalkAudience,
-    site: drawSiteAudience, loved: drawLovedAudience
+    site: drawSiteAudience, loved: drawLovedAudience,
+    repair: drawRepairCampaign, filter: drawFilterCampaign, compare: drawCompareCampaign,
+    layers: drawLayersCampaign, story: drawStoryCampaign, weather: drawWeatherCampaign,
+    sync: drawSyncCampaign, safety: drawSafetyCampaign, bell: drawBellCampaign,
+    battery: drawBatteryCampaign, performance: drawPerformanceCampaign, saver: drawSaverCampaign,
+    native: drawNativeCampaign, ios: drawIosCampaign, tianditu: drawTiandituCampaign
   };
   renderers[visual](ctx, P, highContrast, x, y, w, h);
 }
@@ -2175,13 +2669,34 @@ function drawAudienceCard(ctx: CanvasRenderingContext2D, P, highContrast: boolea
   drawAudienceFeatures(ctx, P, highContrast, copy.features, x + 38, y + 402, w - 76);
 }
 
+function drawCampaignCard(ctx: CanvasRenderingContext2D, P, highContrast: boolean, variant: number) {
+  const copy = campaignCopy(variant);
+  const x = M, y = 566, w = W - M * 2, h = 500;
+  drawPanel(ctx, P, highContrast, x, y, w, h);
+  drawCardHeading(ctx, P, highContrast, x, y, w, copy.label, copy.eyebrow);
+  const ax = x + 28, ay = y + 82, aw = w - 56, ah = 284;
+  ctx.save();
+  roundRectPath(ctx, ax, ay, aw, ah, INNER_RADIUS);
+  ctx.clip();
+  ctx.fillStyle = highContrast ? rgba(P.accent, 0.035) : P.cellBg;
+  ctx.fillRect(ax, ay, aw, ah);
+  drawAudienceArt(ctx, P, highContrast, campaignAt(variant)!.visual, ax, ay, aw, ah);
+  ctx.restore();
+  drawAudienceFeatures(ctx, P, highContrast, copy.features, x + 38, y + 402, w - 76);
+}
+
 export function promoVariantSlug(variant: number): string {
   const v = normalizeVariant(variant);
-  return audienceAt(v)?.id || String(v + 1);
+  return campaignAt(v)?.id || audienceAt(v)?.id || String(v + 1);
 }
 
 export function promoCaption(variant = 0): string {
   const v = normalizeVariant(variant);
+  const campaign = campaignAt(v);
+  if (campaign) {
+    const copy = campaignCopy(v);
+    return `${copy.l1}${copy.l2}｜RoamEtch / 迹刻\n\n${copy.s1}\n\n${copy.features.join(' · ')}\n\n${t('promo.campaignCaptionBody')}\n${SITE_URL}\n\n#RoamEtch #迹刻 ${campaign.hashtags}`;
+  }
   const audience = audienceAt(v);
   const key = audience ? `promo.audience.${audience.key}.caption` : (v === 0 ? 'promo.caption' : `promo.caption${v + 1}`);
   return t(key, { url: SITE_URL });
@@ -2202,9 +2717,11 @@ export async function generatePromo(variant = pickPromoVariant()): Promise<{ blo
   drawBackground(ctx, P, highContrast, theme);
   drawHeader(ctx, P, highContrast);
 
+  const campaign = campaignAt(v);
+  const campaignText = campaign ? campaignCopy(v) : null;
   const audience = audienceAt(v);
   const audienceText = audience ? audienceCopy(v) : null;
-  const heroKeys = audience ? null : [
+  const heroKeys = audience || campaign ? null : [
     ['eyebrow', 'headline1', 'headline2', 'sub1', 'sub2'],
     ['yEyebrow', 'yHeadline1', 'yHeadline2', 'ySub1', 'ySub2'],
     ['mEyebrow', 'mHeadline1', 'mHeadline2', 'mSub1', 'mSub2'],
@@ -2214,21 +2731,26 @@ export async function generatePromo(variant = pickPromoVariant()): Promise<{ blo
     ['cEyebrow', 'cHeadline1', 'cHeadline2', 'cSub1', 'cSub2'],
     ['pEyebrow', 'pHeadline1', 'pHeadline2', 'pSub1', 'pSub2']
   ][v].map((key) => t(`promo.${key}`));
-  drawHeroCopy(ctx, P, highContrast, audienceText ? {
+  drawHeroCopy(ctx, P, highContrast, campaignText ? {
+    eyebrow: campaignText.eyebrow, l1: campaignText.l1, l2: campaignText.l2,
+    s1: campaignText.s1
+  } : audienceText ? {
     eyebrow: audienceText.eyebrow, l1: audienceText.l1, l2: audienceText.l2,
     s1: audienceText.s1, s2: audienceText.s2
   } : {
     eyebrow: heroKeys![0], l1: heroKeys![1], l2: heroKeys![2], s1: heroKeys![3], s2: heroKeys![4]
   });
 
-  if (audienceText) {
+  if (campaignText) {
+    drawCampaignCard(ctx, P, highContrast, v);
+  } else if (audienceText) {
     drawAudienceCard(ctx, P, highContrast, v);
   } else {
     const cards = [drawRouteCard, drawYearCard, drawMeetCard, drawActivityCard, drawRecapCard, drawRecoveryCard, drawCityCard, drawPrivacyCard];
     cards[v](ctx, P, highContrast);
     if (v === 0) drawFeatures(ctx, P, highContrast);
   }
-  drawFooter(ctx, P, highContrast, audienceText?.cta);
+  drawFooter(ctx, P, highContrast, campaignText?.cta ?? audienceText?.cta);
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))), 'image/png');

@@ -4,6 +4,7 @@ import { get, resolvedLanguage, set } from './settings';
 import { emit } from './events';
 import { THEME_DEFINITIONS } from './themeRegistry';
 import { languageTag } from './language';
+import { PROMO_CAMPAIGN_LANGUAGE_RESOURCES } from './promoCampaigns';
 import zhTW from '../locales/zh-TW';
 import ja from '../locales/ja';
 import ko from '../locales/ko';
@@ -1168,6 +1169,8 @@ const zh = {
     labelOverview: '总览', labelYear: '年度足迹', labelMeet: '组队', labelAnalysis: '活动分析',
     labelVideo: '视频回顾', labelRecovery: '断点续记', labelCity: '城市足迹', labelPrivacy: '隐私分享',
     audienceTag: '人群 {{n}} / 17',
+    campaignTag: '长期投放 {{n}} / 33',
+    campaignCaptionBody: '免费开源，支持简体、繁體、English、日本語、한국어、Español。打开网页即可记录，也能添加到手机桌面。',
     eyebrow: '本地优先 · 可验证备份 · 无需云账户',
     headline1: '轨迹留在本机',
     headline2: '旅程变成作品',
@@ -1396,6 +1399,7 @@ const zh = {
         caption: '给亲友分享者的旅行记录工具｜RoamEtch迹刻\n\n把行程导出为自包含 HTML，在浏览器中打开；也可以生成年度足迹图片，并复制配套分享文案。分享前请检查隐私圈与敏感节点，HTML 会包含你选择导出的内容。\n\n免费开源，支持简体、繁體、English、日本語、한국어、Español。\n{{url}}\n\n#RoamEtch #迹刻 #旅行分享 #年度足迹 #HTML'
       }
     },
+    campaign: PROMO_CAMPAIGN_LANGUAGE_RESOURCES.zh,
     shareTitle: 'RoamEtch迹刻 · 把旅程留在本机',
     caption: '把轨迹留在本机，把旅程变成作品｜RoamEtch迹刻\n\n无需注册。行程、照片与年度足迹默认存于本机；底图、海拔等服务会按需联网。\n\n年度足迹 · 收藏、标签与年度统计\n可验证备份 · SHA-256 校验，换机更安心\n加密组队 · 位置与聊天端到端加密\n配乐回顾 · 自制循环音乐，导出回顾视频\n\n免费开源，支持简体、繁體、English、日本語、한국어、Español。打开网页即可记录，也能添加到手机桌面。\n{{url}}\n\n#RoamEtch #迹刻 #轨迹记录 #开源 #隐私保护',
     caption2: '一年走过的路，都在这一页｜RoamEtch迹刻\n\n里程、爬升、出发天数与 12 个月节奏，汇成年度足迹，可生成图片或视频。分享图片提供年度汇总，不含精确坐标、轨迹与照片。\n\n轨迹与照片默认存于本机，无需注册。\n{{url}}\n\n#RoamEtch #迹刻 #年度足迹 #徒步 #骑行 #开源',
@@ -1646,10 +1650,11 @@ const zh = {
     promoPreviewAlt: 'RoamEtch 应用宣传图',
     promoNext: '换一张',
     promoVariant: '宣传图款式',
-    promoVariantHint: '8 款功能设计 + 17 款人群设计，共 25 款',
+    promoVariantHint: '8 款功能设计 + 17 款人群设计 + 33 款长期投放，共 58 款',
     promoVariantGroup: '功能设计',
     promoVariantAudienceGroup: '人群设计 · {{n}} / 17',
-    promoVariantIndex: '第 {{n}} / 25 款',
+    promoVariantCampaignGroup: '长期投放 · {{n}} / 33',
+    promoVariantIndex: '第 {{n}} / 58 款',
     promoDownload: '保存图片',
     promoShare: '分享图片',
     promoDownloaded: '宣传图已保存',
@@ -3074,6 +3079,8 @@ const en = {
     labelOverview: 'Overview', labelYear: 'Yearly footprint', labelMeet: 'Live team', labelAnalysis: 'Activity analysis',
     labelVideo: 'Video recap', labelRecovery: 'Track continuity', labelCity: 'City footprint', labelPrivacy: 'Private sharing',
     audienceTag: 'AUDIENCE {{n}} / 17',
+    campaignTag: 'CAMPAIGN {{n}} / 33',
+    campaignCaptionBody: 'Free and open source, in Simplified and Traditional Chinese, English, Japanese, Korean and Spanish. Record from your browser or add it to your home screen.',
     eyebrow: 'LOCAL-FIRST · VERIFIED BACKUP · NO CLOUD ACCOUNT NEEDED',
     headline1: 'Your tracks stay local',
     headline2: 'Your journeys become stories',
@@ -3302,6 +3309,7 @@ const en = {
         caption: 'A travel recording tool for sharing with loved ones — RoamEtch / 迹刻\n\nExport a journey as self-contained HTML to open in a browser, or create a yearly footprint image with a matching caption. Review privacy circles and sensitive waypoints first; the HTML includes the content you choose to export.\n\nFree and open source, in Simplified and Traditional Chinese, English, Japanese, Korean and Spanish.\n{{url}}\n\n#RoamEtch #迹刻 #TravelSharing #YearlyFootprint #HTML'
       }
     },
+    campaign: PROMO_CAMPAIGN_LANGUAGE_RESOURCES.en,
     shareTitle: 'RoamEtch — your journeys, kept local',
     caption: 'Your tracks stay local. Your journeys become stories — RoamEtch / 迹刻\n\nNo sign-up. Trips, photos and yearly footprints are stored on your device by default; basemaps, elevation and other online services connect as needed.\n\nYearly footprint · favorites, tags and annual stats\nVerified backup · SHA-256 checked, easier migration\nEncrypted teams · live positions and team chat\nSoundtracked recaps · original looping music in exported videos\n\nFree and open source, in Simplified and Traditional Chinese, English, Japanese, Korean and Spanish. Record from your browser or add it to your home screen.\n{{url}}\n\n#RoamEtch #迹刻 #GPSJournal #Hiking #Cycling #OpenSource',
     caption2: 'A year of routes, gathered into one page — RoamEtch / 迹刻\n\nDistance, ascent, days out and all 12 months roll up into your yearly footprint. Export a share image or a soundtracked video. The yearly share image contains summary data without precise coordinates, tracks or photos.\n\nTracks and photos are stored on your device by default. No sign-up.\n{{url}}\n\n#RoamEtch #迹刻 #YearlyFootprint #Hiking #Cycling #OpenSource',
@@ -3552,10 +3560,11 @@ const en = {
     promoPreviewAlt: 'RoamEtch promo image',
     promoNext: 'Next',
     promoVariant: 'Promo design',
-    promoVariantHint: '8 feature designs + 17 audience designs, 25 total',
+    promoVariantHint: '8 feature designs + 17 audience designs + 33 long-term campaigns, 58 total',
     promoVariantGroup: 'Feature designs',
     promoVariantAudienceGroup: 'Audience designs · {{n}} / 17',
-    promoVariantIndex: 'Design {{n}} / 25',
+    promoVariantCampaignGroup: 'Long-term campaigns · {{n}} / 33',
+    promoVariantIndex: 'Design {{n}} / 58',
     promoDownload: 'Save image',
     promoShare: 'Share image',
     promoDownloaded: 'Promo image saved',

@@ -32,6 +32,16 @@ const audienceKeys = [
   'family', 'overland', 'eventLeads', 'fieldResearch', 'dataStewards', 'yearlyMemory', 'nightOled',
   'dogWalkers', 'siteVisits', 'lovedOnes'
 ];
+const campaignSlugs = [
+  'local-recording', 'gps-cleanup', 'distance-splits', 'advanced-filters', 'track-comparison',
+  'multi-track-map', 'annual-report', 'trip-story', 'live-weather', 'travel-book', 'share-editor',
+  'smart-video', 'html-replay', 'team-markers', 'rally-spread', 'encrypted-chat', 'device-sync',
+  'privacy-circles', 'safety-checkin', 'notification-channels', 'low-battery-reports',
+  'million-point-performance', 'backup-restore', 'storage-health', 'streaming-import', 'offline-pwa',
+  'six-languages', 'camera-capture', 'oled-pocket-lock', 'super-power-saver',
+  'native-background-location', 'unsigned-ios-ipa', 'tianditu-byok'
+];
+const campaignCopyFields = ['label', 'headline1', 'headline2', 'sub1', 'feature1', 'feature2', 'feature3'] as const;
 const copyFields = [
   'label', 'eyebrow', 'headline1', 'headline2', 'sub1', 'sub2',
   'feature1', 'feature2', 'feature3', 'cta', 'caption'
@@ -87,19 +97,19 @@ function installCanvasMock() {
 }
 
 describe('promo variants', () => {
-  it('cycles through all 25 variants and wraps', () => {
-    expect(promo.PROMO_VARIANT_COUNT).toBe(25);
+  it('cycles through all 58 variants and wraps', () => {
+    expect(promo.PROMO_VARIANT_COUNT).toBe(58);
     let variant = 0;
     const sequence = [];
     for (let i = 0; i < promo.PROMO_VARIANT_COUNT; i++) {
       sequence.push(variant);
       variant = promo.nextVariant(variant);
     }
-    expect(sequence).toEqual(Array.from({ length: 25 }, (_, i) => i));
+    expect(sequence).toEqual(Array.from({ length: 58 }, (_, i) => i));
     expect(variant).toBe(0);
     expect(promo.nextVariant(-1)).toBe(0);
-    expect(promo.nextVariant(24)).toBe(0);
-    expect(promo.nextVariant(25)).toBe(1);
+    expect(promo.nextVariant(57)).toBe(0);
+    expect(promo.nextVariant(58)).toBe(1);
   });
 
   it('exposes the complete 17-audience label and filename catalog', () => {
@@ -111,6 +121,14 @@ describe('promo variants', () => {
     for (let variant = 0; variant < 8; variant++) {
       expect(promo.promoVariantSlug(variant)).toBe(String(variant + 1));
       expect(promo.promoVariantLabel(variant)).not.toMatch(/^promo\./);
+    }
+  });
+
+  it('exposes the complete 33-campaign label and filename catalog', () => {
+    for (let index = 0; index < campaignSlugs.length; index++) {
+      expect(promo.promoVariantSlug(index + 25)).toBe(campaignSlugs[index]);
+      expect(promo.promoVariantLabel(index + 25)).not.toBe(`promo.campaign.${campaignSlugs[index]}.label`);
+      expect(promo.promoVariantLabel(index + 25).length).toBeGreaterThan(0);
     }
   });
 
@@ -127,7 +145,7 @@ describe('promo variants', () => {
     }
   });
 
-  it('provides 25 distinct localized captions with the site URL', async () => {
+  it('provides 58 distinct localized captions with the site URL', async () => {
     for (const lang of promoLanguages) {
       await i18n.setLanguage(lang);
       const captions = Array.from({ length: promo.PROMO_VARIANT_COUNT }, (_, variant) => promo.promoCaption(variant));
@@ -160,6 +178,37 @@ describe('promo variants', () => {
     }
   });
 
+  it('has complete localized copy for every long-term campaign', async () => {
+    for (const lang of promoLanguages) {
+      await i18n.setLanguage(lang);
+      const campaign = i18n[resourceKeys[lang]].promo.campaign as Record<string, Record<string, string>>;
+      expect(Object.keys(campaign)).toEqual(campaignSlugs);
+      for (const key of campaignSlugs) {
+        for (const field of campaignCopyFields) {
+          const value = campaign[key][field];
+          expect(value, `${lang}.${key}.${field}`).toBeTruthy();
+          expect(value).not.toMatch(/^promo\./);
+        }
+      }
+    }
+  });
+
+  it('builds every campaign caption from the matching localized image copy', async () => {
+    for (const lang of promoLanguages) {
+      await i18n.setLanguage(lang);
+      const campaign = i18n[resourceKeys[lang]].promo.campaign as Record<string, Record<string, string>>;
+      for (let index = 0; index < campaignSlugs.length; index++) {
+        const copy = campaign[campaignSlugs[index]];
+        const caption = promo.promoCaption(index + 25);
+        expect(caption).toContain(`${copy.headline1}${copy.headline2}`);
+        expect(caption).toContain(copy.sub1);
+        for (const field of ['feature1', 'feature2', 'feature3'] as const) expect(caption).toContain(copy[field]);
+        expect(caption).toContain(i18n.t('promo.campaignCaptionBody'));
+        expect(caption).toContain('https://example.test/roametch/');
+      }
+    }
+  });
+
   it('avoids absolute, unsupported and misleading advertising claims', async () => {
     const zhBanned = /最|第一|唯一|100%|永不|绝对|极致|零风险|不上传|不留云端痕迹|散场即焚|无需安装任何软件|一键自托管|无缝/;
     const enBanned = /\b(best|number one|absolute|zero-risk|seamless)\b|#1|100%|\bnever\b|nothing uploaded|no history kept/;
@@ -168,8 +217,10 @@ describe('promo variants', () => {
       const banned = lang === 'zh' ? zhBanned : enBanned;
       const captions = Array.from({ length: promo.PROMO_VARIANT_COUNT }, (_, variant) => promo.promoCaption(variant));
       const audience = i18n[lang].promo.audience as Record<string, Record<string, string>>;
+      const campaign = i18n[lang].promo.campaign as Record<string, Record<string, string>>;
       const audienceCopy = audienceKeys.flatMap((key) => copyFields.map((field) => audience[key][field]));
-      for (const text of [...captions, ...audienceCopy]) expect(text).not.toMatch(banned);
+      const campaignCopy = campaignSlugs.flatMap((key) => campaignCopyFields.map((field) => campaign[key][field]));
+      for (const text of [...captions, ...audienceCopy, ...campaignCopy]) expect(text).not.toMatch(banned);
     }
   });
 
@@ -247,7 +298,7 @@ describe('promo variants', () => {
     }
   });
 
-  it('renders all 25 variants across all 14 themes with translated copy and normalized metadata', async () => {
+  it('renders all 58 variants across all 14 themes with translated copy and normalized metadata', async () => {
     await i18n.setLanguage('zh');
     const { canvases, texts } = installCanvasMock();
     const themes = [
@@ -268,10 +319,10 @@ describe('promo variants', () => {
         expect(texts.slice(textStart).some((text) => text.startsWith('promo.'))).toBe(false);
       }
     }
-    expect(canvases).toHaveLength(350);
+    expect(canvases).toHaveLength(812);
     expect(texts).toContain('RoamEtch');
     expect(texts).toContain('迹刻');
-    expect(await promo.generatePromo(25)).toMatchObject({ variant: 0 });
-    expect(await promo.generatePromo(-1)).toMatchObject({ variant: 24 });
+    expect(await promo.generatePromo(58)).toMatchObject({ variant: 0 });
+    expect(await promo.generatePromo(-1)).toMatchObject({ variant: 57 });
   });
 });

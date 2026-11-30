@@ -17,7 +17,7 @@ import { appendBackupHistory, clearBackupHistory, listBackupHistory } from '../c
 import { startPlayback, stopPlayback, isPlaying } from '../core/simulator';
 import { setLanguage, currentLang } from '../core/i18n';
 import { languageTag } from '../core/language';
-import { generatePromo, nextVariant, PROMO_VARIANT_COUNT, promoVariantLabel } from '../core/promo';
+import { generatePromo, nextVariant, PROMO_AUDIENCE_COUNT, PROMO_CAMPAIGN_COUNT, PROMO_VARIANT_COUNT, promoVariantLabel } from '../core/promo';
 import { setRewalkVoice } from '../core/rewalk';
 import { APP_VERSION } from '../core/version';
 import { THEME_OPTIONS } from '../core/themeRegistry';
@@ -902,12 +902,13 @@ export function createSettingsView(navigate) {
     img.dataset.variant = String(variant);
     const variantSelect = el('select', { class: 'promo-variant-select', 'aria-label': t('settings.promoVariant') });
     const featureGroup = el('optgroup', { label: t('settings.promoVariantGroup') });
-    const audienceGroup = el('optgroup', { label: t('settings.promoVariantAudienceGroup', { n: 17 }) });
+    const audienceGroup = el('optgroup', { label: t('settings.promoVariantAudienceGroup', { n: PROMO_AUDIENCE_COUNT }) });
+    const campaignGroup = el('optgroup', { label: t('settings.promoVariantCampaignGroup', { n: PROMO_CAMPAIGN_COUNT }) });
     for (let i = 0; i < PROMO_VARIANT_COUNT; i++) {
       const option = el('option', { value: String(i) }, `${promoVariantLabel(i)} · ${i + 1}`);
-      (i < 8 ? featureGroup : audienceGroup).append(option);
+      (i < 8 ? featureGroup : i < 8 + PROMO_AUDIENCE_COUNT ? audienceGroup : campaignGroup).append(option);
     }
-    variantSelect.append(featureGroup, audienceGroup);
+    variantSelect.append(featureGroup, audienceGroup, campaignGroup);
     variantSelect.value = String(variant);
     const variantIndex = el('div', { class: 'small muted promo-variant-index' }, t('settings.promoVariantIndex', { n: variant + 1 }));
     const actionButton = (name: string, label: string, primary = false) => el('button',

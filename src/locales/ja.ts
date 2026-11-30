@@ -1,3 +1,5 @@
+import { PROMO_CAMPAIGN_LANGUAGE_RESOURCES } from '../core/promoCampaigns';
+
 const ja = {
   app: {
     name: 'RoamEtch', tagline: '行程記録 · 分析 · 共有',
@@ -1156,6 +1158,8 @@ const ja = {
     labelOverview: '概要', labelYear: '年間フットプリント', labelMeet: 'ライブチーム', labelAnalysis: 'アクティビティ分析',
     labelVideo: '動画リキャップ', labelRecovery: '軌跡の連続性', labelCity: '都市のフットプリント', labelPrivacy: 'プライバシー重視の共有',
     audienceTag: '対象 {{n}} / 17',
+    campaignTag: '長期キャンペーン {{n}} / 33',
+    campaignCaptionBody: '無料・オープンソース、6 言語に対応。ブラウザで記録でき、ホーム画面にも追加できます。',
     eyebrow: 'ローカルファースト · 検証済みバックアップ · クラウドアカウント不要',
     headline1: '軌跡は端末内に保存',
     headline2: '旅は物語に変わる',
@@ -1384,6 +1388,7 @@ const ja = {
         caption: '大切な人との共有向けの旅の記録ツール — RoamEtch / 迹刻\n\n旅を単一HTMLとしてエクスポートしてブラウザで開くか、対応するキャプション付きの年間フットプリント画像を作成できます。先にプライバシーサークルと機密ウェイポイントを確認してください。HTMLにはエクスポートを選んだ内容が含まれます。\n\n無料のオープンソースで、6つのUI言語に対応しています。\n{{url}}\n\n#RoamEtch #迹刻 #TravelSharing #YearlyFootprint #HTML #旅の共有 #年間フットプリント'
       }
     },
+    campaign: PROMO_CAMPAIGN_LANGUAGE_RESOURCES.ja,
     shareTitle: 'RoamEtch — あなたの旅は、端末内に',
     caption: '軌跡は端末内に保存。旅は物語に変わる — RoamEtch / 迹刻\n\n登録不要。行程、写真、年間フットプリントは既定で端末内に保存します。ベースマップ、標高などのオンラインサービスは必要に応じて接続します。\n\n年間フットプリント · お気に入り、タグ、年間統計\n検証済みバックアップ · SHA-256を検証し、移行をしやすく\n暗号化チーム · ライブ位置とチームチャット\n音楽付きリキャップ · エクスポート動画にオリジナルのループ音楽\n\n無料のオープンソースで、6つのUI言語に対応しています。ブラウザから記録するか、ホーム画面に追加しましょう。\n{{url}}\n\n#RoamEtch #迹刻 #GPSJournal #Hiking #Cycling #OpenSource #旅の記録 #オフライン',
     caption2: '1年のルートを、1ページに — RoamEtch / 迹刻\n\n距離、上昇、外出日数、12か月を年間フットプリントにまとめます。共有画像や音楽付き動画をエクスポートできます。年間共有画像には正確な座標、軌跡、写真を含まない集計データだけが入ります。\n\n軌跡と写真は既定で端末内に保存します。登録不要。\n{{url}}\n\n#RoamEtch #迹刻 #YearlyFootprint #Hiking #Cycling #OpenSource #年間フットプリント #旅の記録',
@@ -1634,10 +1639,11 @@ const ja = {
     promoPreviewAlt: 'RoamEtchの宣伝画像',
     promoNext: '次へ',
     promoVariant: '宣伝デザイン',
-    promoVariantHint: '機能デザイン8種類 + 対象別デザイン17種類、合計25種類',
+    promoVariantHint: '機能デザイン8種類 + 対象別デザイン17種類 + 長期キャンペーン33種類、合計58種類',
     promoVariantGroup: '機能デザイン',
     promoVariantAudienceGroup: '対象別デザイン · {{n}} / 17',
-    promoVariantIndex: 'デザイン {{n}} / 25',
+    promoVariantCampaignGroup: '長期キャンペーン · {{n}} / 33',
+    promoVariantIndex: 'デザイン {{n}} / 58',
     promoDownload: '画像を保存',
     promoShare: '画像を共有',
     promoDownloaded: '宣伝画像を保存しました',

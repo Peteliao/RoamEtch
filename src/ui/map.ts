@@ -72,6 +72,7 @@ export class TrackMap {
   declare cityMarkers: any[];
   declare vertexMarkers: any[];
   declare posMarker: any;
+  declare _lastPosition: { lat: number; lon: number; acc: number | null; heading: number | null } | null;
   declare hoverMarker: any;
   declare navMarker: any;
   declare photoRefMarker: any;
@@ -142,6 +143,7 @@ export class TrackMap {
     this.cityMarkers = [];
     this.vertexMarkers = [];
     this.posMarker = null;
+    this._lastPosition = null;
     this.hoverMarker = null;
     this.navMarker = null;
     this.photoRefMarker = null;
@@ -211,6 +213,7 @@ export class TrackMap {
     });
     this.map.on('style.load', () => {
       this._addTrackLayers();
+      this._reprojectPosition();
       this._applyTheme();
       this.redraw();
       requestAnimationFrame(() => this._updateMeetProximity());
@@ -388,6 +391,11 @@ export class TrackMap {
   setBasemap(id) {
     const provider = getBasemap(id);
     if (!provider) return;
+    const previousCoordSystem = this.coordSystem;
+    const center = this.map?.getCenter?.();
+    const wgsCenter = center && previousCoordSystem !== provider.coordSystem
+      ? fromDisplay(center.lng, center.lat, previousCoordSystem)
+      : null;
     this.basemapId = id;
     this.coordSystem = provider.coordSystem;
     this.tileErrors = 0;
@@ -395,6 +403,10 @@ export class TrackMap {
     const offline = isOfflineSim();
     this.vectorFallback = offline;
     this.map.setStyle(offline ? buildVectorStyle() : buildRasterStyle(provider));
+    if (wgsCenter) {
+      this.map.jumpTo?.({ center: toDisplay(wgsCenter[0], wgsCenter[1], this.coordSystem) });
+    }
+    this._reprojectPosition();
     this._hideFallbackBanner();
     if (offline) this._showFallbackBanner();
     emit('map:basemap', { id, coordSystem: this.coordSystem, offline });
@@ -888,6 +900,7 @@ export class TrackMap {
   }
 
   updatePosition(lat, lon, acc, heading) {
+    this._lastPosition = { lat, lon, acc: acc ?? null, heading: heading ?? null };
     const [dLon, dLat] = toDisplay(lon, lat, this.coordSystem);
     if (Number.isFinite(heading)) this._lastHeading = ((heading % 360) + 360) % 360;
     if (!this.posMarker) {
@@ -921,7 +934,13 @@ export class TrackMap {
     }
   }
 
+  _reprojectPosition() {
+    const last = this._lastPosition;
+    if (last) this.updatePosition(last.lat, last.lon, last.acc, last.heading);
+  }
+
   clearPosition() {
+    this._lastPosition = null;
     this.headingUp = false;
     this._lastHeading = null;
     if (this.posMarker) {

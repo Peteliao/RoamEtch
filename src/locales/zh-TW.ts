@@ -1,3 +1,5 @@
+import { PROMO_CAMPAIGN_LANGUAGE_RESOURCES } from '../core/promoCampaigns';
+
 const zhTW = {
   app: {
     name: 'RoamEtch跡刻', tagline: '行程記錄 · 分析 · 分享',
@@ -1156,6 +1158,8 @@ const zhTW = {
     labelOverview: '總覽', labelYear: '年度足跡', labelMeet: '即時組隊', labelAnalysis: '活動分析',
     labelVideo: '影片回顧', labelRecovery: '軌跡連續性', labelCity: '城市足跡', labelPrivacy: '私密分享',
     audienceTag: '適用對象 {{n}} / 17',
+    campaignTag: '長期投放 {{n}} / 33',
+    campaignCaptionBody: '免費開源，提供六種介面語言。可用瀏覽器記錄，或加入主畫面。',
     eyebrow: '本機優先 · 已驗證備份 · 無需雲端帳號',
     headline1: '軌跡留在本機',
     headline2: '旅程成為故事',
@@ -1384,6 +1388,7 @@ const zhTW = {
         caption: '為與思念的人分享而打造的旅行記錄工具 — RoamEtch / 迹刻\n\n把旅程匯出為獨立 HTML，在瀏覽器中開啟，或製作年度足跡圖片與搭配文案。請先檢閱隱私圈與敏感節點；HTML 會包含你選擇匯出的內容。\n\n免費開源，提供六種介面語言。\n{{url}}\n\n#RoamEtch #迹刻 #TravelSharing #YearlyFootprint #HTML #旅程分享 #旅行分享'
       }
     },
+    campaign: PROMO_CAMPAIGN_LANGUAGE_RESOURCES.zhTW,
     shareTitle: 'RoamEtch — 旅程留在本機',
     caption: '軌跡留在本機。旅程成為故事 — RoamEtch / 迹刻\n\n免註冊。行程、照片與年度足跡預設儲存在你的裝置；底圖、高程與其他線上服務會依需要連線。\n\n年度足跡 · 收藏、標籤與年度統計\n已驗證備份 · 以 SHA-256 校驗，搬遷更輕鬆\n加密組隊 · 即時位置與隊伍聊天\n配樂回顧 · 匯出影片收錄原創循環配樂\n\n免費開源，提供六種介面語言。可用瀏覽器記錄，或加入主畫面。\n{{url}}\n\n#RoamEtch #迹刻 #GPSJournal #Hiking #Cycling #OpenSource #本機紀錄 #健行 #自行車',
     caption2: '一年的路線，匯聚成一頁 — RoamEtch / 迹刻\n\n距離、爬升、出遊天數與 12 個月彙總成年度足跡。匯出分享圖片或配樂影片。年度分享圖片只含彙總資料，不含精確座標、軌跡或照片。\n\n軌跡與照片預設儲存在你的裝置。免註冊。\n{{url}}\n\n#RoamEtch #迹刻 #YearlyFootprint #Hiking #Cycling #OpenSource #年度足跡 #健行 #自行車',
@@ -1634,10 +1639,11 @@ const zhTW = {
     promoPreviewAlt: 'RoamEtch 應用程式宣傳圖',
     promoNext: '下一張',
     promoVariant: '宣傳圖款式',
-    promoVariantHint: '8 款功能設計＋17 款對象設計，共 25 款',
+    promoVariantHint: '8 款功能設計＋17 款對象設計＋33 款長期投放，共 58 款',
     promoVariantGroup: '功能設計',
     promoVariantAudienceGroup: '對象設計 · {{n}} / 17',
-    promoVariantIndex: '第 {{n}} / 25 款',
+    promoVariantCampaignGroup: '長期投放 · {{n}} / 33',
+    promoVariantIndex: '第 {{n}} / 58 款',
     promoDownload: '儲存圖片',
     promoShare: '分享圖片',
     promoDownloaded: '宣傳圖已儲存',

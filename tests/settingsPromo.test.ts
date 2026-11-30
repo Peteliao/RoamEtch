@@ -46,8 +46,10 @@ vi.mock('../src/ui/backupFlow', () => ({
 vi.mock('../src/core/simulator', () => ({ startPlayback: vi.fn(), stopPlayback: vi.fn(), isPlaying: () => false }));
 vi.mock('../src/core/promo', () => ({
   generatePromo: mocks.generatePromo,
-  nextVariant: (variant: number) => (variant + 1) % 25,
-  PROMO_VARIANT_COUNT: 25,
+  nextVariant: (variant: number) => (variant + 1) % 58,
+  PROMO_VARIANT_COUNT: 58,
+  PROMO_AUDIENCE_COUNT: 17,
+  PROMO_CAMPAIGN_COUNT: 33,
   promoVariantLabel: (variant: number) => `Variant ${variant + 1}`
 }));
 vi.mock('../src/core/rewalk', () => ({ setRewalkVoice: vi.fn() }));
@@ -193,30 +195,32 @@ describe('promo preview variant switcher', () => {
     expect(initial.variant).toBe(7);
   });
 
-  it('lists all 25 designs and switches directly to an audience variant', async () => {
+  it('lists all 58 designs in three groups and switches directly to a campaign variant', async () => {
     await openPreview(promoResult(0, 'initial'));
     const select = document.querySelector<HTMLSelectElement>('.promo-variant-select')!;
-    expect(select.options).toHaveLength(25);
-    expect(select.querySelectorAll('option')[8].textContent).toContain('Variant 9');
+    expect(select.options).toHaveLength(58);
+    expect(select.querySelectorAll('optgroup')).toHaveLength(3);
+    expect([...select.querySelectorAll('optgroup')].map((group) => group.children.length)).toEqual([8, 17, 33]);
+    expect(select.querySelectorAll('option')[25].textContent).toContain('Variant 26');
     expect(document.querySelector('.promo-variant-index')?.textContent).toBe('settings.promoVariantIndex');
 
-    const audience = promoResult(8, 'audience');
-    mocks.generatePromo.mockResolvedValueOnce(audience);
-    select.value = '8';
+    const campaign = promoResult(25, 'campaign');
+    mocks.generatePromo.mockResolvedValueOnce(campaign);
+    select.value = '25';
     select.dispatchEvent(new Event('change'));
-    await vi.waitFor(() => expect(document.querySelector<HTMLImageElement>('.promo-preview-img')?.dataset.variant).toBe('8'));
-    expect(mocks.generatePromo).toHaveBeenLastCalledWith(8);
-    expect(select.value).toBe('8');
+    await vi.waitFor(() => expect(document.querySelector<HTMLImageElement>('.promo-preview-img')?.dataset.variant).toBe('25'));
+    expect(mocks.generatePromo).toHaveBeenLastCalledWith(25);
+    expect(select.value).toBe('25');
     expect(select.disabled).toBe(false);
 
     button(document.body, 'settings.promoDownload').click();
-    await vi.waitFor(() => expect(mocks.exportImage).toHaveBeenCalledWith(audience.blob, audience.filename));
+    await vi.waitFor(() => expect(mocks.exportImage).toHaveBeenCalledWith(campaign.blob, campaign.filename));
     button(document.body, 'settings.promoCopy').click();
-    await vi.waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(audience.caption));
+    await vi.waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(campaign.caption));
   });
 
-  it('wraps from the final audience design back to the first feature design', async () => {
-    await openPreview(promoResult(24, 'final'));
+  it('wraps from the final campaign design back to the first feature design', async () => {
+    await openPreview(promoResult(57, 'final'));
     const first = promoResult(0, 'first');
     mocks.generatePromo.mockResolvedValueOnce(first);
     button(document.body, 'settings.promoNext').click();
