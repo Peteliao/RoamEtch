@@ -37,7 +37,8 @@ const DEFAULTS = {
   weatherCustomKey: '',
   weatherCustomHeaders: '',
   weatherCustomMapping: '',
-  tiandituKey: '',             // BYOK
+  tiandituAppKey: '',         // BYOK: public application key (tk)
+  tiandituProxyUrl: '',        // optional user-operated HTTPS proxy that appends sk server-side
   maptilerKey: '',             // BYOK (P1 reserved)
   customTileUrl: '',           // advanced: {z}/{x}/{y} template, WGS84 assumed
   customTileName: '',
@@ -111,6 +112,12 @@ function load() {
       parsed.meetP2PEnabled = false;
       parsed.meetP2PNoticeVersion = 0;
       parsed.migrateMeetP2P = 1;
+      localStorage.setItem(KEY, JSON.stringify(parsed));
+    }
+    if (parsed && parsed.migrateTiandituAppKey !== 1) {
+      if (!parsed.tiandituAppKey && parsed.tiandituKey) parsed.tiandituAppKey = parsed.tiandituKey;
+      delete parsed.tiandituKey;
+      parsed.migrateTiandituAppKey = 1;
       localStorage.setItem(KEY, JSON.stringify(parsed));
     }
     cache = parsed

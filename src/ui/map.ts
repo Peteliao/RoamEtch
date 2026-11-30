@@ -99,6 +99,7 @@ export class TrackMap {
   declare _offRegion: any;
   declare _offProbe: any;
   declare _offTheme: any;
+  declare _offSettings: any;
   declare _onOnline: (() => void) | null;
   declare _fallbackEl: HTMLElement | null;
   declare _liveZoomed: boolean;
@@ -263,6 +264,11 @@ export class TrackMap {
     this._onOnline = recover;
     window.addEventListener('online', recover);
     this._offTheme = on('theme:applied', () => this._applyTheme());
+    this._offSettings = on('settings:changed', ({ key }) => {
+      if (['tiandituAppKey', 'tiandituProxyUrl'].includes(key) && this.basemapId?.startsWith('tianditu-')) {
+        this.setBasemap(this.basemapId);
+      }
+    });
     return this;
   }
 
@@ -1483,6 +1489,7 @@ export class TrackMap {
     this._offProbe?.();
     if (this._onOnline) window.removeEventListener('online', this._onOnline);
     this._offTheme?.();
+    this._offSettings?.();
     this._clearVertices();
     for (const [, mk] of this.wpMarkers) mk.remove();
     for (const marker of this.cityMarkers) marker.remove();

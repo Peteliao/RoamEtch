@@ -32,6 +32,7 @@ import { createSafetySettingsCard } from './safetySettings';
 import { el, icon, toast, confirmModal, filePicker, modal } from './helpers';
 import { isNativeShell } from '../core/platform';
 import { storagePersistenceResult } from '../core/storagePersistence';
+import { normalizeTiandituProxyUrl } from '../core/providers';
 
 export function createSettingsView(navigate) {
   const view = el('div', { class: 'view', id: 'view-settings' });
@@ -266,8 +267,29 @@ export function createSettingsView(navigate) {
   });
 
   // ---- advanced / BYOK ----
+  const tiandituProxyInput = el('input', {
+    type: 'url', value: get('tiandituProxyUrl') || '',
+    placeholder: 'https://maps.example.com/tianditu/', autocomplete: 'off', spellcheck: 'false'
+  });
+  tiandituProxyInput.onchange = () => {
+    const value = tiandituProxyInput.value.trim();
+    const normalized = normalizeTiandituProxyUrl(value);
+    if (value && normalized === null) {
+      toast(t('settings.tiandituProxyInvalid'), 'err', 3200);
+      tiandituProxyInput.value = get('tiandituProxyUrl') || '';
+      return;
+    }
+    set('tiandituProxyUrl', normalized || '');
+    tiandituProxyInput.value = normalized || '';
+    toast(t('settings.keySaved'), 'ok', 1800);
+  };
   const advCard = card('compass', t('settings.advanced'),
-    textRow(t('settings.tiandituKey'), t('settings.tiandituKeyHint'), 'tiandituKey', 'tk=…'),
+    textRow(t('settings.tiandituAppKey'), t('settings.tiandituAppKeyHint'), 'tiandituAppKey', t('settings.tiandituAppKeyPlaceholder')),
+    el('div', { class: 'field' },
+      el('label', {}, t('settings.tiandituProxyUrl')),
+      tiandituProxyInput,
+      el('div', { class: 'hint' }, t('settings.tiandituProxyUrlHint'))),
+    el('div', { class: 'small faint', style: { marginTop: '-2px', lineHeight: '1.55' } }, t('settings.tiandituNotice')),
     textRow(t('settings.maptilerKey'), '', 'maptilerKey'),
     textRow(t('settings.customTileName'), '', 'customTileName'),
     textRow(t('settings.customTile'), t('settings.customTileHint'), 'customTileUrl', 'https://…/{z}/{x}/{y}.png'),

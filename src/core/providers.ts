@@ -6,8 +6,31 @@ import { regionState, isOfflineSim } from './region';
 import { effectiveTheme } from './theme';
 import { themeDefinition } from './themeRegistry';
 
-const TIANDITU = (layer, key) =>
-  `https://t{s}.tianditu.gov.cn/${layer}_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=${key}`;
+export function normalizeTiandituAppKey(value) {
+  return String(value || '').trim().replace(/^tk=/i, '');
+}
+
+export function normalizeTiandituProxyUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && localhost)) return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    if (!url.pathname.endsWith('/')) url.pathname += '/';
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+const TIANDITU = (layer, key) => {
+  const appKey = normalizeTiandituAppKey(key);
+  const proxy = normalizeTiandituProxyUrl(get('tiandituProxyUrl'));
+  const base = proxy || 'https://t{s}.tianditu.gov.cn/';
+  return `${base}${layer}_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=${encodeURIComponent(appKey)}`;
+};
 
 export const BASEMAPS = [
   // ---- CN profile ----
@@ -24,20 +47,20 @@ export const BASEMAPS = [
     subdomains: ['1', '2', '3', '4'], attribution: '© 高德软件'
   },
   {
-    id: 'tianditu-vec', profile: 'cn', kind: 'street', name: '天地图街道', nameZhTw: '天地圖街道', nameEn: 'Tianditu Street',
-    coordSystem: 'WGS84', maxzoom: 18, requiresKey: 'tiandituKey',
+    id: 'tianditu-vec', profile: 'cn', kind: 'street', name: '天地图矢量底图', nameZhTw: '天地圖矢量底圖', nameEn: 'Tianditu Vector Basemap',
+    coordSystem: 'WGS84', maxzoom: 18, requiresKey: 'tiandituAppKey',
     tiles: (k) => [TIANDITU('vec', k)], overlay: (k) => TIANDITU('cva', k),
     subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'], attribution: '© 天地图 CGCS2000'
   },
   {
     id: 'tianditu-ter', profile: 'cn', kind: 'terrain', name: '天地图地形', nameZhTw: '天地圖地形', nameEn: 'Tianditu Terrain',
-    coordSystem: 'WGS84', maxzoom: 14, requiresKey: 'tiandituKey',
+    coordSystem: 'WGS84', maxzoom: 14, requiresKey: 'tiandituAppKey',
     tiles: (k) => [TIANDITU('ter', k)], overlay: (k) => TIANDITU('cta', k),
     subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'], attribution: '© 天地图 CGCS2000'
   },
   {
     id: 'tianditu-img', profile: 'cn', kind: 'satellite', name: '天地图影像', nameZhTw: '天地圖影像', nameEn: 'Tianditu Imagery',
-    coordSystem: 'WGS84', maxzoom: 18, requiresKey: 'tiandituKey',
+    coordSystem: 'WGS84', maxzoom: 18, requiresKey: 'tiandituAppKey',
     tiles: (k) => [TIANDITU('img', k)], overlay: (k) => TIANDITU('cia', k),
     subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'], attribution: '© 天地图 CGCS2000'
   },
@@ -107,8 +130,9 @@ function expandSubdomains(urls, subs) {
   return urls.flatMap((u) => (u.includes('{s}') ? subs.map((s) => u.replace('{s}', s)) : [u]));
 }
 
-export function expandTiles(provider, key) {
-  const raw = typeof provider.tiles === 'function' ? provider.tiles(key) : provider.tiles;
+export function expandTiles(provider, key?: any) {
+  const credential = key === undefined && provider.requiresKey ? get(provider.requiresKey) : key;
+  const raw = typeof provider.tiles === 'function' ? provider.tiles(credential) : provider.tiles;
   return expandSubdomains(raw, provider.subdomains);
 }
 

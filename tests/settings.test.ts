@@ -74,4 +74,31 @@ describe('P2P settings', () => {
     expect(settings.get('meetP2PEnabled')).toBe(false);
     expect(settings.get('meetTurnPass')).toBe('secret');
   });
+
+  it('migrates the legacy Tianditu token to the application key field', async () => {
+    const values = installStorage({ tiandituKey: 'legacy-token', migrateTiandituAppKey: 0 });
+    const settings = await import('../src/core/settings');
+    expect(settings.get('tiandituAppKey')).toBe('legacy-token');
+    expect(settings.get('tiandituKey')).toBeUndefined();
+    const saved = JSON.parse(values.get('localtrace.settings.v1')!);
+    expect(saved.tiandituAppKey).toBe('legacy-token');
+    expect(saved.tiandituKey).toBeUndefined();
+    expect(saved.migrateTiandituAppKey).toBe(1);
+  });
+
+  it('persists Tianditu BYOK preferences and clears them on factory reset', async () => {
+    installStorage();
+    const settings = await import('../src/core/settings');
+    expect(settings.get('tiandituAppKey')).toBe('');
+    expect(settings.get('tiandituProxyUrl')).toBe('');
+    settings.set('tiandituAppKey', 'app-key');
+    settings.set('tiandituProxyUrl', 'https://maps.example.com/tianditu/');
+    vi.resetModules();
+    const reloaded = await import('../src/core/settings');
+    expect(reloaded.get('tiandituAppKey')).toBe('app-key');
+    expect(reloaded.get('tiandituProxyUrl')).toBe('https://maps.example.com/tianditu/');
+    reloaded.resetSettings();
+    expect(reloaded.get('tiandituAppKey')).toBe('');
+    expect(reloaded.get('tiandituProxyUrl')).toBe('');
+  });
 });

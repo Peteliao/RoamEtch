@@ -4,6 +4,27 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.20.0] - 2026-11-30
+
+### Added
+
+- Added Tianditu application-key BYOK support with automatic migration from the
+  legacy token setting.
+- Added an optional user-operated proxy prefix so Tianditu security keys can be
+  appended server-side without entering browser storage or request URLs.
+
+### Changed
+
+- Renamed the Tianditu street layer to “Vector Basemap” and clarified that the
+  official `vec_c`/`vec_w` service uses WMTS raster tiles, not MVT/PBF.
+- Reload an active Tianditu layer immediately when its application key or proxy
+  prefix changes.
+
+### Security
+
+- Keep Tianditu security keys out of RoamEtch settings and browser requests;
+  proxy URLs reject credentials, query parameters, and fragments.
+
 ## [3.19.1] - 2026-11-30
 
 ### Added

@@ -174,7 +174,9 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
 
   on('region:changed', renderMapLayer);
   on('region:probed', renderMapLayer);
-  on('settings:changed', ({ key }) => { if (['tiandituKey', 'customTileUrl', 'language'].includes(key)) renderMapLayer(); });
+  on('settings:changed', ({ key }) => {
+    if (['tiandituAppKey', 'tiandituProxyUrl', 'customTileUrl', 'customTileName', 'language'].includes(key)) renderMapLayer();
+  });
   on('map:basemap', renderMapLayer);
 
   // ---------- tools ----------
