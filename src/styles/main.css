@@ -940,15 +940,15 @@ html.oled-lock { color-scheme: dark; }
 #oled-dash.super-power-save > * { visibility: hidden !important; }
 #oled-dash .od-top { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--oled-muted); }
 #oled-dash .od-weather {
-  flex: none; display: flex; align-items: center; gap: 9px; min-height: 34px;
-  margin-top: 8px; padding: 7px 10px; border: 1px solid #242424; border-radius: 10px;
+  flex: none; width: 100%; display: flex; align-items: center; gap: 16px; min-height: clamp(86px, 10vh, 108px);
+  margin: 10px auto 8px; padding: 12px 16px; border: 1px solid #242424; border-radius: 14px;
   background: #050505; color: var(--oled-secondary);
 }
 #oled-dash .od-weather[hidden] { display: none; }
-#oled-dash .od-weather-icon { flex: none; font-size: 19px; line-height: 1; }
-#oled-dash .od-weather-copy { min-width: 0; flex: 1; display: grid; gap: 2px; }
-#oled-dash .od-weather-copy strong { color: var(--oled-primary); font-size: 13px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#oled-dash .od-weather-copy small { color: var(--oled-muted); font-size: 10.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#oled-dash .od-weather-icon { flex: none; font-size: clamp(38px, 10vw, 52px); line-height: 1; }
+#oled-dash .od-weather-copy { min-width: 0; flex: 1; display: grid; gap: 6px; }
+#oled-dash .od-weather-copy strong { color: var(--oled-primary); font-size: clamp(25px, 7vw, 34px); line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#oled-dash .od-weather-copy small { color: var(--oled-secondary); font-size: clamp(14px, 3.6vw, 17px); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #oled-dash .od-weather.alert.warning { color: #ffd166; border-color: #f5b942; background: #171207; }
 #oled-dash .od-weather.alert.warning strong,
 #oled-dash .od-weather.alert.warning small { color: #ffd166; }
@@ -958,7 +958,7 @@ html.oled-lock { color-scheme: dark; }
 #oled-dash .od-weather.alert.extreme strong,
 #oled-dash .od-weather.alert.severe small,
 #oled-dash .od-weather.alert.extreme small { color: #fff; }
-#oled-dash .od-weather.alert .od-weather-copy strong { font-size: 14px; font-weight: 800; }
+#oled-dash .od-weather.alert .od-weather-copy strong { font-size: clamp(26px, 7.2vw, 36px); font-weight: 800; }
 #oled-dash .ps-mode { display: inline-flex; align-items: center; gap: 5px; color: var(--oled-secondary); font-size: 12px; }
 #oled-dash .ps-brightness {
   width: min(100%, 360px); margin: 10px auto 2px;
@@ -987,26 +987,36 @@ html.oled-lock { color-scheme: dark; }
 }
 #oled-dash .ps-brightness input:focus-visible { outline: 2px solid var(--oled-accent); outline-offset: 3px; border-radius: 999px; }
 #oled-dash .ps-super-save {
-  width: min(100%, 340px); min-height: 44px; margin: 6px auto 0; padding: 7px 12px;
-  display: flex; align-items: center; justify-content: center; gap: 9px;
-  border: 1px solid var(--oled-track); border-radius: 12px; background: #050505; color: var(--oled-primary);
+  flex: none; width: min(100%, 320px); min-height: 58px; margin: 10px auto 0; padding: 10px 14px;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  border: 1px solid #202020; border-radius: 12px; background: #020202; color: var(--oled-secondary);
   font: inherit; text-align: left; touch-action: none; cursor: pointer;
 }
-#oled-dash .ps-super-save:active { background: #0b0b0b; }
+#oled-dash .ps-super-save:active { background: #070707; }
 #oled-dash .ps-super-save:focus-visible { outline: 2px solid var(--oled-accent); outline-offset: 3px; }
-#oled-dash .ps-super-save > svg { flex: none; color: var(--oled-accent); }
-#oled-dash .ps-super-save-copy { display: grid; gap: 1px; min-width: 0; }
-#oled-dash .ps-super-save-copy strong { font-size: 12.5px; line-height: 1.25; }
-#oled-dash .ps-super-save-copy small { color: var(--oled-muted); font-size: 10.5px; line-height: 1.3; }
-#oled-dash .od-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 14px; align-content: center; }
+#oled-dash .ps-super-save > svg { flex: none; width: 19px; height: 19px; color: var(--oled-muted); }
+#oled-dash .ps-super-save-copy { display: grid; gap: 3px; min-width: 0; }
+#oled-dash .ps-super-save-copy strong { font-size: 15px; line-height: 1.25; }
+#oled-dash .ps-super-save-copy small { color: var(--oled-muted); font-size: 12.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#oled-dash .od-grid { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; align-content: center; }
 #oled-dash .od-cell { min-width: 0; }
 #oled-dash .od-cell .v {
-  font-family: var(--font-num); font-size: clamp(34px, 10vw, 60px); font-weight: 700;
+  font-family: var(--font-num); font-size: clamp(30px, 8.8vw, 58px); font-weight: 700;
   line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 #oled-dash .od-cell.hero { grid-column: 1 / -1; }
-#oled-dash .od-cell.hero .v { font-size: clamp(56px, 17vw, 104px); color: var(--oled-accent); }
-#oled-dash .od-cell .k { font-size: 12px; color: var(--oled-muted); margin-top: 2px; }
+#oled-dash .od-cell.hero .v { font-size: clamp(50px, 16vw, 100px); color: var(--oled-accent); }
+#oled-dash .od-cell .k { font-size: clamp(11px, 2.8vw, 13px); color: var(--oled-muted); margin-top: 2px; }
+@media (max-width: 350px) {
+  #oled-dash .od-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #oled-dash .od-cell .v { font-size: clamp(27px, 8vw, 38px); }
+  #oled-dash .od-cell.hero .v { font-size: clamp(46px, 15vw, 68px); }
+}
+@media (min-width: 520px) {
+  #oled-dash .od-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #oled-dash .od-cell .v { font-size: clamp(42px, 6vw, 68px); }
+  #oled-dash .od-cell.hero .v { font-size: clamp(76px, 12vw, 112px); }
+}
 #oled-dash .od-cell .v small { font-size: 0.4em; color: var(--oled-secondary); }
 #oled-dash .sig-bars { height: 30px; margin-right: 7px; }
 #oled-dash .sig-bars i { width: 6px; }
@@ -1067,20 +1077,38 @@ html.oled-lock { color-scheme: dark; }
 
 @media (max-height: 650px) {
   #oled-dash { padding-top: calc(9px + var(--safe-t)); padding-bottom: calc(9px + var(--safe-b)); }
-  #oled-dash .od-weather { margin-top: 6px; padding: 5px 9px; min-height: 30px; }
+  #oled-dash .od-weather { margin-top: 6px; padding: 8px 12px; min-height: 72px; }
   #oled-dash .ps-brightness { margin-top: 6px; margin-bottom: 0; }
-  #oled-dash .ps-super-save { min-height: 40px; margin-top: 4px; padding: 5px 10px; }
+  #oled-dash .ps-super-save { min-height: 52px; margin-top: 4px; padding: 7px 12px; }
   #oled-dash .od-grid { gap: 4px 12px; }
   #oled-dash .od-cell .v { font-size: clamp(28px, 8vw, 48px); }
   #oled-dash .od-cell.hero .v { font-size: clamp(46px, 14vw, 76px); }
   #oled-dash .od-bottom { gap: 5px; padding-top: 7px; }
   #oled-dash .ps-actions { gap: 10px; }
+  #oled-dash .ps-primary-actions { gap: 14px; }
+  #oled-dash .ps-ring { width: 88px; height: 88px; }
+  #oled-dash .ps-sub { display: none; }
+}
+@media (max-height: 600px) {
+  #oled-dash .od-weather { min-height: 64px; margin-top: 4px; margin-bottom: 6px; padding-top: 6px; padding-bottom: 6px; }
+  #oled-dash .od-grid { gap: 3px 10px; }
+  #oled-dash .od-cell .v { font-size: clamp(24px, 7.5vw, 34px); }
+  #oled-dash .od-cell.hero .v { font-size: clamp(42px, 13vw, 58px); }
+  #oled-dash .od-cell .k { font-size: 10px; }
+  #oled-dash .ps-super-save { min-height: 48px; margin-top: 4px; padding-top: 5px; padding-bottom: 5px; }
+  #oled-dash .ps-super-save-copy small { display: none; }
+  #oled-dash .od-bottom { gap: 4px; padding-top: 5px; }
+  #oled-dash .ps-actions { gap: 6px; }
+  #oled-dash .ps-primary-actions { gap: 12px; }
+  #oled-dash .ps-ring { width: 76px; height: 76px; }
+  #oled-dash .ps-hint { font-size: 12px; }
 }
 @media (max-height: 560px) {
   #oled-dash .od-weather:not(.alert) small { display: none; }
-  #oled-dash .od-weather:not(.alert) { min-height: 26px; padding-top: 3px; padding-bottom: 3px; }
+  #oled-dash .od-weather { min-height: 60px; padding-top: 5px; padding-bottom: 5px; }
   #oled-dash .ps-super-save-copy small { display: none; }
-  #oled-dash .ps-super-save { min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
+  #oled-dash .ps-super-save { min-height: 48px; padding-top: 5px; padding-bottom: 5px; }
+  #oled-dash .ps-ring { width: 80px; height: 80px; }
 }
 
 /* ---------- trips list ---------- */

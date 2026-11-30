@@ -1753,7 +1753,7 @@ export function createRecordView(navigate: (name: 'analysis' | 'export' | 'setti
     <div class="ps-hint">${t('record.camSwipe')}</div>`;
   psBottom.querySelector('.ps-actions').append(psCamAct);
   psBottom.querySelector('.ps-actions').prepend(unlockStatus);
-  ps.append(psTop, psSosStatus, psWeather, psBrightness, psSuperSave, odGrid, psBottom);
+  ps.append(psTop, psSosStatus, psBrightness, psWeather, odGrid, psSuperSave, psBottom);
   document.body.append(ps);
 
   function renderPsTop() {

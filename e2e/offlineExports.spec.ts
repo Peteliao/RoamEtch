@@ -7,6 +7,43 @@ async function waitForApp(page: import('@playwright/test').Page) {
   await expect.poll(() => page.evaluate(() => Boolean((window as any).__lt))).toBe(true);
 }
 
+test('production navigation refreshes the shell online and falls back to the precache offline', async ({ page, context }) => {
+  const workerSource = readFileSync('dist/sw.js', 'utf8');
+  expect(workerSource).not.toContain('createHandlerBoundToURL("index.html")');
+  expect(workerSource).toContain('navigation-shell');
+  await context.addInitScript(() => {
+    try { localStorage.setItem('roametch.installNudge.v1', '1'); } catch { /* storage unavailable */ }
+  });
+  await page.goto('/');
+  await waitForApp(page);
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  if (!await page.evaluate(() => Boolean(navigator.serviceWorker.controller))) {
+    await page.reload();
+    await waitForApp(page);
+  }
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated');
+
+  const fresh = await context.newPage();
+  await fresh.goto('/');
+  await waitForApp(fresh);
+  const shell = await fresh.evaluate(async () => {
+    const cache = await caches.open('navigation-shell');
+    const responses = await cache.matchAll();
+    return { keys: responses.map((response) => response.url), body: await responses[0]?.text() };
+  });
+  expect(shell.keys).toHaveLength(1);
+  expect(shell.body).toContain('black-translucent');
+
+  expect(await fresh.evaluate(() => caches.delete('navigation-shell'))).toBe(true);
+  await context.setOffline(true);
+  await page.close();
+  await fresh.close();
+  const offline = await context.newPage();
+  await offline.goto('/');
+  await waitForApp(offline);
+  await expect(offline.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'black-translucent');
+});
+
 test('iPhone WebKit boots offline and exports trip data from the production shell', async ({ page, context }) => {
   const pageErrors: string[] = [];
   const recordPageError = (error: Error) => {

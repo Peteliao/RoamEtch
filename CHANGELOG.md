@@ -4,6 +4,23 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.18.0] - 2026-11-30
+
+### Changed
+
+- Reworked OLED pocket lock for phone and tablet widths: metrics resize without
+  clipping, weather is larger and sits between brightness and metrics, and the
+  centered Super power saver button has a taller touch target. Short screens keep
+  unlock and SOS controls inside the viewport.
+
+### Fixed
+
+- Use the black-translucent iOS standalone status-bar style with viewport-fit
+  coverage so the PWA can extend its black OLED background through the status area.
+- Refresh the production app shell online before falling back to the cached shell
+  and precached offline entry, preventing an old service-worker shell from hiding
+  newly deployed releases.
+
 ## [3.17.1] - 2026-11-30
 
 ### Fixed

@@ -234,3 +234,69 @@ test('OLED weather uses the same compact frames and rotates without overflowing'
   await expect(page.locator('#oled-dash')).not.toHaveClass(/active/);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
+
+test('OLED metrics, weather and super saver adapt across phone and tablet widths', async ({ page }) => {
+  await seedWeather(page);
+  await page.locator('.power-lock-entry').click();
+  await expect(page.locator('#oled-dash')).toHaveClass(/active/);
+
+  const sizes = [
+    { width: 320, height: 568, columns: 2 },
+    { width: 360, height: 740, columns: 3 },
+    { width: 390, height: 844, columns: 3 },
+    { width: 430, height: 932, columns: 3 },
+    { width: 600, height: 900, columns: 4 }
+  ];
+  for (const size of sizes) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    const layout = await page.evaluate(() => {
+      const dash = document.querySelector<HTMLElement>('#oled-dash')!;
+      const grid = dash.querySelector<HTMLElement>('.od-grid')!;
+      const brightness = dash.querySelector<HTMLElement>('.ps-brightness')!;
+      const weather = dash.querySelector<HTMLElement>('.od-weather')!;
+      const title = weather.querySelector<HTMLElement>('.od-weather-copy strong')!;
+      const icon = weather.querySelector<HTMLElement>('.od-weather-icon')!;
+      const button = dash.querySelector<HTMLElement>('.ps-super-save')!;
+      const bottom = dash.querySelector<HTMLElement>('.od-bottom')!;
+      const weatherRect = weather.getBoundingClientRect();
+      const buttonRect = button.getBoundingClientRect();
+      const bottomRect = bottom.getBoundingClientRect();
+      return {
+        columns: getComputedStyle(grid).gridTemplateColumns.split(/\s+/).length,
+        weatherOrder: brightness.nextElementSibling === weather && weather.nextElementSibling === grid
+          && weatherRect.top >= brightness.getBoundingClientRect().bottom
+          && weatherRect.bottom <= grid.getBoundingClientRect().top,
+        weatherTitle: Number.parseFloat(getComputedStyle(title).fontSize),
+        weatherIcon: Number.parseFloat(getComputedStyle(icon).fontSize),
+        weatherHeight: weatherRect.height,
+        buttonOrder: grid.nextElementSibling === button && button.nextElementSibling === bottom,
+        buttonWidth: buttonRect.width,
+        buttonHeight: buttonRect.height,
+        buttonCentered: Math.abs((buttonRect.left + buttonRect.right) / 2 - innerWidth / 2) <= 1,
+        buttonBackground: getComputedStyle(button).backgroundColor,
+        valuesContained: [...grid.querySelectorAll<HTMLElement>('.od-cell .v')].every((value) => {
+          const cell = value.closest<HTMLElement>('.od-cell')!;
+          return value.getBoundingClientRect().right <= cell.getBoundingClientRect().right + 1;
+        }),
+        bottomContained: bottomRect.left >= 0 && bottomRect.right <= innerWidth + 1
+          && bottomRect.bottom <= innerHeight + 1,
+        noOverflow: dash.scrollWidth <= dash.clientWidth + 1 && dash.scrollHeight <= dash.clientHeight + 1
+      };
+    });
+    expect(layout.columns).toBe(size.columns);
+    expect(layout.weatherOrder).toBe(true);
+    expect(layout.weatherTitle).toBeGreaterThanOrEqual(25);
+    expect(layout.weatherIcon).toBeGreaterThanOrEqual(38);
+    expect(layout.weatherHeight).toBeGreaterThanOrEqual(size.height <= 560 ? 60 : size.height <= 600 ? 64 : size.height <= 650 ? 72 : 86);
+    expect(layout.buttonOrder).toBe(true);
+    expect(layout.buttonWidth).toBeLessThanOrEqual(320);
+    expect(layout.buttonHeight).toBeGreaterThanOrEqual(size.height <= 600 ? 48 : size.height <= 650 ? 52 : 58);
+    expect(layout.buttonHeight).toBeLessThanOrEqual(64);
+    expect(layout.buttonCentered).toBe(true);
+    expect(layout.buttonBackground).toBe('rgb(2, 2, 2)');
+    expect(layout.valuesContained).toBe(true);
+    expect(layout.bottomContained).toBe(true);
+    expect(layout.noOverflow).toBe(true);
+  }
+});
