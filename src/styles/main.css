@@ -1726,13 +1726,13 @@ html.oled-lock #app { display: none !important; }
 .photo-strip .ph { position: relative; width: 74px; height: 74px; border-radius: 9px; overflow: hidden; border: 1px solid var(--border); }
 .photo-strip .ph img { width: 100%; height: 100%; object-fit: cover; }
 .photo-strip .ph .rm { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 50%; background: rgba(0,0,0,0.65); color: #fff; border: none; cursor: pointer; font-size: 12px; line-height: 1; }
-/* Waypoints resize through layout so zoom scaling cannot move their MapLibre anchor. */
-.pos-marker, .meet-peer-marker, .meet-pin, .meet-goal-marker {
+/* Waypoints and the position marker resize through layout so zoom scaling cannot move their MapLibre anchor. */
+.meet-peer-marker, .meet-pin, .meet-goal-marker {
   scale: var(--map-marker-scale, 1);
   transition: scale 120ms ease;
 }
 .meet-pin, .meet-goal-marker { transform-origin: 50% 100%; }
-.pos-marker, .meet-peer-marker { transform-origin: 50% 50%; }
+.meet-peer-marker { transform-origin: 50% 50%; }
 .wp-marker {
   width: calc(30px * var(--map-marker-scale, 1)); height: calc(30px * var(--map-marker-scale, 1));
   border-radius: 50%;
@@ -1742,8 +1742,20 @@ html.oled-lock #app { display: none !important; }
 }
 .wp-marker.hidden-wp { opacity: 0.35; border-style: dashed; }
 .wp-marker.selected { border-color: var(--warn); box-shadow: 0 0 0 4px rgba(245,185,66,0.3); }
-.pos-marker { width: 18px; height: 18px; border-radius: 50%; background: var(--info); border: 3px solid #fff; box-shadow: 0 0 12px rgba(90,167,240,0.8); }
-.pos-heading { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 14px solid var(--info); position: absolute; top: -15px; left: 50%; transform-origin: 50% 24px; }
+.pos-marker {
+  width: calc(18px * var(--map-marker-scale, 1)); height: calc(18px * var(--map-marker-scale, 1));
+  border-radius: 50%; background: var(--info); border: calc(3px * var(--map-marker-scale, 1)) solid #fff;
+  box-shadow: 0 0 12px rgba(90,167,240,0.8);
+  transition: width 120ms ease, height 120ms ease, border-width 120ms ease;
+}
+.pos-heading {
+  width: 0; height: 0;
+  border-left: calc(7px * var(--map-marker-scale, 1)) solid transparent;
+  border-right: calc(7px * var(--map-marker-scale, 1)) solid transparent;
+  border-bottom: calc(14px * var(--map-marker-scale, 1)) solid var(--info);
+  position: absolute; top: calc(-15px * var(--map-marker-scale, 1)); left: 50%;
+  transform-origin: 50% calc(24px * var(--map-marker-scale, 1));
+}
 .pos-marker.meet-self { background: var(--self-color, var(--accent)); box-shadow: 0 0 0 3px var(--self-color, var(--accent)), 0 0 14px var(--self-color, var(--accent)); }
 .pos-marker.meet-self .pos-heading { border-bottom-color: var(--self-color, var(--accent)); }
 .pos-marker.meet-self-stale { opacity: 0.55; filter: grayscale(0.75); }

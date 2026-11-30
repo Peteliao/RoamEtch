@@ -4,6 +4,14 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.21.2] - 2026-11-30
+
+### Fixed
+
+- Keep the current-location marker centered on its accuracy circle at every
+  zoom level on both AMap and Tianditu by resizing the marker through layout
+  instead of moving its MapLibre anchor with CSS scale.
+
 ## [3.21.1] - 2026-11-30
 
 ### Fixed

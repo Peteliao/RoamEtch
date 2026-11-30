@@ -241,3 +241,65 @@ test('editing is limited to a finished trip map view and supports undo redo', as
     }, tripId);
   }
 });
+
+test('current location marker stays centered on its accuracy circle across zooms and basemaps', async ({ page }) => {
+  await blockExternal(page);
+  await page.goto('/?demo=1&offline=1');
+  await page.waitForFunction(() => !!window.__lt?.shell?.getViews?.().record?.getMap?.().map);
+  await expect(page.locator('#trip-detail.active')).toBeVisible({ timeout: 30_000 });
+  await page.locator('.tabbar button[data-tab="record"]').click();
+  await expect(page.locator('#view-record.active')).toBeVisible();
+  await expect(page.locator('#view-trips.active')).toHaveCount(0);
+  await page.evaluate(async () => {
+    const settings = await import('/src/core/settings.ts');
+    settings.set('tiandituAppKey', 'test-app-key');
+  });
+
+  const samples: Array<{ basemapId: string; zoom: number; markerOffset: number; circleOffset: number; scale: string }> = [];
+  for (const basemapId of ['amap-vec', 'tianditu-vec']) {
+    await page.evaluate((id) => window.__lt.shell.getViews().record.getMap().setBasemap(id), basemapId);
+    await expect.poll(() => page.evaluate(() => {
+      const track = window.__lt.shell.getViews().record.getMap();
+      return track.map.isStyleLoaded() && !!track.map.getSource('pos');
+    })).toBe(true);
+    await page.evaluate(async () => {
+      const { toDisplay } = await import('/src/core/coords.ts');
+      const track = window.__lt.shell.getViews().record.getMap();
+      track.updatePosition(30.1, 120.1, 25, null);
+      track.map.jumpTo({ center: toDisplay(120.1, 30.1, track.coordSystem) });
+    });
+    for (const zoom of [10, 16, 19]) {
+      await page.evaluate((value) => window.__lt.shell.getViews().record.getMap().map.zoomTo(value, { duration: 0 }), zoom);
+      await expect.poll(() => page.evaluate(() => !window.__lt.shell.getViews().record.getMap().map.isMoving())).toBe(true);
+      await page.waitForTimeout(180);
+      samples.push(await page.evaluate(async ({ basemapId, zoom }) => {
+        const { toDisplay } = await import('/src/core/coords.ts');
+        const track = window.__lt.shell.getViews().record.getMap();
+        const [lon, lat] = toDisplay(120.1, 30.1, track.coordSystem);
+        const point = track.map.project([lon, lat]);
+        const markerRect = track.posMarker.getElement().getBoundingClientRect();
+        const mapRect = track.container.getBoundingClientRect();
+        const ring = track.map.getSource('pos').serialize().data.features[0].geometry.coordinates[0].slice(0, -1);
+        const center = ring.reduce((sum: number[], coordinate: number[]) => [sum[0] + coordinate[0], sum[1] + coordinate[1]], [0, 0])
+          .map((value: number) => value / ring.length);
+        const circlePoint = track.map.project(center);
+        return {
+          basemapId,
+          zoom,
+          markerOffset: Math.hypot(
+            markerRect.left + markerRect.width / 2 - mapRect.left - point.x,
+            markerRect.top + markerRect.height / 2 - mapRect.top - point.y
+          ),
+          circleOffset: Math.hypot(circlePoint.x - point.x, circlePoint.y - point.y),
+          scale: getComputedStyle(track.posMarker.getElement()).scale
+        };
+      }, { basemapId, zoom }));
+    }
+  }
+
+  for (const sample of samples) {
+    expect(sample.scale).toBe('none');
+    expect(sample.markerOffset, `${sample.basemapId} zoom ${sample.zoom}`).toBeLessThan(0.75);
+    expect(sample.circleOffset, `${sample.basemapId} zoom ${sample.zoom}`).toBeLessThan(0.75);
+  }
+});
