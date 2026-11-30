@@ -32,7 +32,6 @@ import { buildTripFilterIndex } from '../core/tripLibrary';
 import { activeTripFilterCount, canonicalTripFilterValue, emptyTripFilters, filterTripIndexes, hasActiveTripFilters, indexTripForFilters, placeKey, tripFilterDisplayValue, tripFilterRouteOptions } from '../core/tripFilters';
 import { buildHeatmapAsync } from '../core/workerBridge';
 import { buildHeatmapBatchAsync, mergeHeatmaps } from '../core/heatmap';
-import { openTripTransferReceiver, openTripTransferSender } from './tripTransferUi';
 
 function thumbnailPoints(segments) {
   const total = segments.reduce((sum, segment) => sum + (segment.points?.length || 0), 0);
@@ -241,7 +240,6 @@ export function createTripsView(navigate, getRecordMap = () => null) {
     el('div', { class: 'page-head-row' },
       el('h2', { class: 'page-title' }, t('trips.title')),
       el('div', { class: 'page-actions' },
-        el('button', { class: 'iconbtn transfer-receive-btn', title: t('tripTransfer.receiveAction'), 'aria-label': t('tripTransfer.receiveAction'), onclick: () => openTripTransferReceiver() }, icon('camera')),
         el('button', { class: 'btn sm primary', onclick: onImport }, icon('plus', 14), t('trips.importShort')),
         el('button', { class: 'iconbtn', title: t('trips.more'), onclick: openMoreSheet }, icon('more'))
       )
@@ -1157,7 +1155,6 @@ export function createTripsView(navigate, getRecordMap = () => null) {
       title: t('trips.more'),
       body: el('div', { class: 'sheet-list' },
         row('layers', t('mapTools.title'), t('mapTools.trackOverlayHint'), () => close(() => openMapTools(allTrips))),
-        row('share', t('tripTransfer.sendAction'), t('tripTransfer.sendHint'), () => close(() => openTripTransferSender())),
         row('download', t('trips.batchExport'), t('trips.batchExportHint'), () => close(onBatchExport)))
     });
   }
@@ -1201,7 +1198,6 @@ export function createTripsView(navigate, getRecordMap = () => null) {
     detailSelect.replaceChildren(...allTrips.map((trip) => el('option', { value: trip.id }, trip.name || t('record.newTripName'))));
     detailSelect.value = detailTrip.id;
     detailActions.replaceChildren(
-      el('button', { class: 'btn sm', onclick: () => openTripTransferSender([detailTrip.id]) }, icon('share', 14), t('tripTransfer.sendThis')),
       el('button', { class: 'btn sm', onclick: () => onRewalk(detailTrip) }, icon('follow', 14), t('trips.rewalk')),
       el('button', { class: 'btn sm', onclick: () => openOnMap(detailTrip) }, icon('map', 14), t('trips.viewOnMap')),
       el('button', { class: 'btn sm icon-only', title: t('common.edit'), 'aria-label': t('common.edit'), onclick: () => editTrip(detailTrip) }, icon('edit', 15)),
@@ -1467,7 +1463,6 @@ export function createTripsView(navigate, getRecordMap = () => null) {
   on('theme:applied', renderList);
   on('backup:restored', render);
   on('sync:completed', render);
-  on('trip-transfer:imported', render);
   on('backup:exported', renderNudge);
   on('recorder:stopped', render);
 

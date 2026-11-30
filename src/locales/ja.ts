@@ -1382,36 +1382,6 @@ const ja = {
     caption7: '訪れた都市が、マップを灯す — RoamEtch / 迹刻\n\n年間都市フットプリントにすべての立ち寄りを集め、点灯した地図を表示します。動画リキャップには、オリジナルのループをシャッフルする内蔵ランダム音楽が入ります。\n\n軌跡と写真は既定で端末内に保存します。登録不要。\n{{url}}\n\n#RoamEtch #迹刻 #CityFootprint #YearInReview #RandomMusic #都市フットプリント #ランダム音楽',
     caption8: '共有するものを選び、残りはプライバシーを守る — RoamEtch / 迹刻\n\n出発・到着のプライバシーサークル、機密ウェイポイントの管理、写真のEXIF除去で共有内容を決められます。軌跡と写真は既定で端末内に保存し、完全バックアップは暗号化できます。クラウドアカウントは不要です。\n\n無料のオープンソースで、6つのUI言語に対応しています。\n{{url}}\n\n#RoamEtch #迹刻 #PrivacyFirst #EncryptedBackup #SensitiveData #プライバシー #暗号化バックアップ'
   },
-  tripTransfer: {
-    sendAction: '噴水コードで送信', sendThis: 'この行程を送信', sendHint: '行程を選択してオフラインのカメラ転送',
-    receiveAction: 'スキャンして受信', receiveTitle: '行程データを受信', sendTitle: '行程データを送信',
-    offlineTitle: 'オフライン噴水コード転送', offlineDesc: 'ネットワークもアカウントも不要です。行程を選び、もう一台の端末で連続スキャンすると、読み逃した QR フレームを復元します。',
-    offlinePrivacy: '軌跡、地点、名前、タグ、行程情報のみを転送します。写真や動画は含まず、データがサーバーを通ることはありません。',
-    selectTitle: '送信する行程を選択', selectedCount: '{{n}}件を選択中', generate: '噴水コードを作成',
-    selectionMissing: '選択した行程が見つかりません。もう一度選択してください。', sendGuide: '受信側でカメラを開いてスキャンしてください。QR は自動で切り替わるため、この画面を前面に保ってください。',
-    qrAlt: '動的な行程転送噴水コード', noMedia: '行程データのみ · 写真・動画は含みません', pause: '一時停止', resume: '再開', paused: '一時停止中 — 受信側は待機できます',
-    preparing: '行程データを準備中…', reading: '軌跡と地点を読み込み中…', compressing: '圧縮中… {{p}}%',
-    sending: 'フレームを送信中 · {{frames}} フレーム表示 · {{chunks}} ブロック', tripUnit: '行程',
-    stats: '{{trips}} 行程 · {{points}} 軌跡点 · {{waypoints}} 地点 · {{size}}',
-    scanTitle: '行程の噴水コードをスキャン', scanHint: '送信側の動く QR を枠内に安定して合わせてください', scanGuide: '全フレームを撮る必要はありません。スキャンを続けると欠けたフレームを復元します。',
-    starting: 'カメラを起動中…', cameraFail: 'カメラを利用できません。端末とブラウザーの権限を確認してください。', cameraPermission: 'カメラの権限がありません。許可して再試行してください。',
-    waitingMetadata: '噴水コードを認識しました。転送情報を読み込み中…', recovering: 'データを復元中 · {{received}}/{{total}} · {{p}}%',
-    verifying: '全フレームを受信しました。整合性を確認中…', mixedTransfer: '別の転送コードを検出しました。受信をやり直してください。',
-    noFountainCode: '有効な行程噴水コードが見つかりません。送信側の QR に合わせて再試行してください。',
-    from: '送信元：{{name}}', receivedSummary: '{{trips}} 行程 · {{points}} 軌跡点 · {{waypoints}} 地点を受信',
-    importHint: 'インポートする行程を選択してください。同じ ID の行程は既定でスキップされ、端末内のデータは上書きされません。',
-    conflicts: '同じ ID の行程が {{n}} 件あります', copyConflicts: '重複する行程を新規行程としてコピー',
-    copyConflictsHint: '端末内の行程を残し、受信データに新しい ID を付けます', copySuffix: '（コピー）',
-    importAction: '{{n}} 行程をインポート', importing: '行程を一括でインポート中…',
-    importedCount: '{{n}} 件をインポート', copiedCount: '{{n}} 件をコピー', skippedCount: '{{n}} 件をスキップ', cancelled: '転送をキャンセルしました',
-    failed: '転送に失敗しました。再試行してください。', tooLarge: '選択した行程データが大きすぎます。件数を減らして再試行してください。',
-    empty: '転送できる行程がありません', invalid: '検証に失敗したため、行程はインポートされていません。', aborted: '転送をキャンセルしました',
-    errors: {
-      'trip-transfer-empty': '転送できる行程がありません', 'trip-transfer-too-many-trips': '一度に転送できるのは最大 100 行程です',
-      'trip-transfer-too-large': '行程データが大きすぎます。小分けに転送してください。', 'trip-transfer-invalid': 'データが無効、または整合性チェックに失敗しました。何も書き込まれていません。',
-      'trip-transfer-aborted': '転送をキャンセルしました', RangeError: '転送上限を超えました。行程を減らして再試行してください。'
-    }
-  },
   sync: {
     cardTitle: '端末間同期',
     cardDesc: 'QRコードで2台をペアリングし、完了した行程、軌跡、ウェイポイント、写真を増分同期します。アカウント不要、クラウド履歴なし。',

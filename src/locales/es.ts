@@ -1382,36 +1382,6 @@ const es = {
     caption7: 'Las ciudades que visitas iluminan el mapa — RoamEtch / 迹刻\n\nTu huella anual de ciudades reúne cada parada en un mapa iluminado, mientras los vídeos resumen incluyen música aleatoria integrada que combina una pista original en bucle.\n\nLos recorridos y las fotos se guardan en tu dispositivo por defecto. Sin registro.\n{{url}}\n\n#RoamEtch #迹刻 #HuellaCiudades #ResumenAnual #MúsicaAleatoria',
     caption8: 'Comparte lo que elijas y mantén el resto en privado — RoamEtch / 迹刻\n\nLos círculos de privacidad de inicio/fin, los controles de puntos sensibles y el EXIF eliminado te ayudan a decidir qué compartir. Los recorridos y las fotos se guardan en tu dispositivo por defecto, las copias completas se pueden cifrar y no hace falta una cuenta en la nube.\n\nGratis y de código abierto, con 6 idiomas de interfaz.\n{{url}}\n\n#RoamEtch #迹刻 #PrivacidadPrimero #CopiaCifrada #DatosSensibles'
   },
-  tripTransfer: {
-    sendAction: 'Enviar por código fuente', sendThis: 'Enviar este viaje', sendHint: 'Selecciona uno o más viajes para transferirlos con la cámara sin conexión',
-    receiveAction: 'Escanear para recibir', receiveTitle: 'Recibir datos de viajes', sendTitle: 'Enviar datos de viajes',
-    offlineTitle: 'Transferencia sin conexión por código fuente', offlineDesc: 'Sin red ni cuenta. Selecciona viajes y escanea continuamente en el otro dispositivo; los fotogramas QR perdidos se recuperan automáticamente.',
-    offlinePrivacy: 'Solo transfiere rutas, puntos, nombres, etiquetas e información del viaje; no incluye fotos ni vídeos. Los datos no pasan por ningún servidor.',
-    selectTitle: 'Selecciona los viajes que quieres enviar', selectedCount: '{{n}} seleccionados', generate: 'Crear código fuente',
-    selectionMissing: 'El viaje seleccionado ya no existe. Vuelve a seleccionar.', sendGuide: 'Abre la cámara del receptor y escanea. El QR cambia continuamente; mantén esta página en primer plano.',
-    qrAlt: 'Código fuente animado de transferencia de viajes', noMedia: 'Solo datos de viajes · sin fotos ni vídeos', pause: 'Pausar', resume: 'Reanudar', paused: 'En pausa: el receptor puede seguir esperando',
-    preparing: 'Preparando los datos…', reading: 'Leyendo rutas y puntos…', compressing: 'Comprimiendo… {{p}}%',
-    sending: 'Enviando fotogramas · {{frames}} mostrados · {{chunks}} bloques', tripUnit: 'viajes',
-    stats: '{{trips}} viajes · {{points}} puntos de ruta · {{waypoints}} waypoints · {{size}}',
-    scanTitle: 'Escanear código fuente de viajes', scanHint: 'Mantén estable el QR animado del emisor dentro del marco', scanGuide: 'No necesitas capturar todos los fotogramas: sigue escaneando y se recuperarán los que falten.',
-    starting: 'Iniciando cámara…', cameraFail: 'La cámara no está disponible. Comprueba el dispositivo y los permisos del navegador.', cameraPermission: 'El permiso de cámara está desactivado. Permítelo y vuelve a intentarlo.',
-    waitingMetadata: 'Código fuente detectado: leyendo los detalles…', recovering: 'Recuperando datos · {{received}}/{{total}} · {{p}}%',
-    verifying: 'Todos los fotogramas recibidos: verificando integridad…', mixedTransfer: 'Se detectó otro código de transferencia. Vuelve a iniciar la recepción.',
-    noFountainCode: 'No se encontró un código fuente de viajes válido. Apunta al QR del emisor y reinténtalo.',
-    from: 'De: {{name}}', receivedSummary: '{{trips}} viajes · {{points}} puntos de ruta · {{waypoints}} waypoints recibidos',
-    importHint: 'Elige los viajes que quieres importar. Los ID existentes se omiten por defecto y los datos locales nunca se sobrescriben.',
-    conflicts: '{{n}} viajes con el mismo ID ya existen en este dispositivo', copyConflicts: 'Importar duplicados como viajes nuevos',
-    copyConflictsHint: 'Conserva los viajes locales y asigna ID nuevos a los datos recibidos', copySuffix: ' (copia)',
-    importAction: 'Importar {{n}} viajes', importing: 'Importando viajes de forma atómica…',
-    importedCount: '{{n}} importados', copiedCount: '{{n}} copiados', skippedCount: '{{n}} omitidos', cancelled: 'Transferencia cancelada',
-    failed: 'La transferencia falló. Inténtalo de nuevo.', tooLarge: 'Los datos seleccionados son demasiado grandes. Reduce la selección y reinténtalo.',
-    empty: 'No hay viajes disponibles para transferir', invalid: 'La validación falló. No se importó ningún viaje.', aborted: 'Transferencia cancelada',
-    errors: {
-      'trip-transfer-empty': 'No hay viajes disponibles para transferir', 'trip-transfer-too-many-trips': 'Puedes transferir como máximo 100 viajes a la vez',
-      'trip-transfer-too-large': 'Los datos de viajes son demasiado grandes. Transfiérelos en grupos más pequeños.', 'trip-transfer-invalid': 'Datos no válidos o error de integridad. No se escribió nada.',
-      'trip-transfer-aborted': 'Transferencia cancelada', RangeError: 'Se superó el límite de transferencia. Reduce la selección y reinténtalo.'
-    }
-  },
   sync: {
     cardTitle: 'Sincronización entre dispositivos',
     cardDesc: 'Vincula dos dispositivos por QR y sincroniza de forma incremental los viajes finalizados, recorridos, puntos de referencia y fotos. Sin cuenta ni historial en la nube.',

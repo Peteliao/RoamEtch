@@ -4,20 +4,6 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
-## [3.19.0] - 2026-11-30
-
-### Added
-
-- Added fully offline cross-device trip transfer with rotating fountain-code QR
-  frames, continuous camera scanning, automatic recovery of dropped frames, and
-  CRC/SHA integrity checks.
-- Added single- and multi-trip send/receive flows to the trip list, trip details,
-  and Settings > Cross-device sync. Imports skip duplicate IDs by default or
-  create copies, with atomic IndexedDB writes.
-- Transfer packages include tracks, waypoints, names, tags, and trip metadata
-  only—never photos or videos—and the workflow is available in all six supported
-  languages.
-
 ## [3.18.1] - 2026-11-30
 
 ### Fixed

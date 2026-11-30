@@ -15,7 +15,6 @@ import { SyncTransportError } from '../core/syncTransport';
 import { appState, setActiveTrip } from './state';
 import { el, icon, modal, confirmModal, toast } from './helpers';
 import { openQrScanner } from './qrScanner';
-import { openTripTransferReceiver, openTripTransferSender } from './tripTransferUi';
 
 function formatBytes(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -120,15 +119,6 @@ export function createSyncPanel() {
   const peersTitle = el('div', { class: 'settings-subhead' }, icon('shield', 15), t('sync.peersTitle'));
   const activeNote = el('div', { class: 'small faint sync-note' }, t('sync.activeNote'));
   const securityNote = el('div', { class: 'small faint sync-note' }, t('sync.securityNote'));
-  const offlineSection = el('section', { class: 'sync-offline', 'aria-labelledby': 'sync-offline-title' },
-    el('div', { class: 'sync-offline-heading' },
-      el('h4', { id: 'sync-offline-title' }, icon('routeFwd', 16), t('tripTransfer.offlineTitle')),
-      el('span', { class: 'sync-offline-badge' }, t('common.offline'))),
-    el('p', { class: 'small muted sync-offline-desc' }, t('tripTransfer.offlineDesc')),
-    el('div', { class: 'row wrap sync-actions' },
-      el('button', { class: 'btn primary', onclick: () => openTripTransferSender() }, icon('share', 15), t('tripTransfer.sendAction')),
-      el('button', { class: 'btn', onclick: () => openTripTransferReceiver() }, icon('camera', 15), t('tripTransfer.receiveAction'))),
-    el('div', { class: 'small faint sync-note' }, t('tripTransfer.offlinePrivacy')));
 
   const advanced = el('details', { class: 'settings-collapse sync-advanced' },
     el('summary', {}, el('span', { class: 'settings-chevron' }, icon('chevronRight', 14)), t('sync.advanced')),
@@ -146,7 +136,7 @@ export function createSyncPanel() {
     ));
 
   card.append(heading, desc, nameField, identityLine, el('div', { class: 'row wrap sync-actions' }, hostBtn, guestBtn, pasteBtn),
-    status, activeNote, securityNote, offlineSection, peersTitle, peersBox, peersEmpty, advanced);
+    status, activeNote, securityNote, peersTitle, peersBox, peersEmpty, advanced);
 
   function selectRow(label: string, options: [string, string][], key: string) {
     const select = el('select');

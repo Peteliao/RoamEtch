@@ -1382,36 +1382,6 @@ const zhTW = {
     caption7: '造訪的城市點亮地圖 — RoamEtch / 迹刻\n\n年度城市足跡把每次停留匯聚成點亮的地圖；影片回顧則內建隨機配樂，選播原創循環樂曲。\n\n軌跡與照片預設儲存在你的裝置。免註冊。\n{{url}}\n\n#RoamEtch #迹刻 #CityFootprint #YearInReview #RandomMusic #城市足跡 #年度回顧 #隨機配樂',
     caption8: '分享你所選的，其餘保持私密 — RoamEtch / 迹刻\n\n起點／終點隱私圈、敏感節點控制與移除照片 EXIF，可協助你決定分享內容。軌跡與照片預設儲存在你的裝置，完整備份可加密，也無需雲端帳號。\n\n免費開源，提供六種介面語言。\n{{url}}\n\n#RoamEtch #迹刻 #PrivacyFirst #EncryptedBackup #SensitiveData #隱私優先 #加密備份 #敏感資料'
   },
-  tripTransfer: {
-    sendAction: '噴泉碼傳送', sendThis: '傳送此行程', sendHint: '單選或多選行程，離線動態掃碼傳輸',
-    receiveAction: '掃碼接收', receiveTitle: '接收行程資料', sendTitle: '傳送行程資料',
-    offlineTitle: '離線噴泉碼傳輸', offlineDesc: '無需網路或帳號，選擇行程後用另一台裝置連續掃碼。漏掃的 QR Code 影格會自動補齊。',
-    offlinePrivacy: '僅傳輸軌跡、節點、名稱、標籤與行程資訊；不包含照片或影片。資料不經過伺服器。',
-    selectTitle: '選擇要傳送的行程', selectedCount: '已選 {{n}} 筆', generate: '產生噴泉碼',
-    selectionMissing: '所選行程已不存在，請重新選擇', sendGuide: '讓接收裝置開啟相機掃描。QR Code 會循環更新，請保持此頁面在前景。',
-    qrAlt: '動態行程傳輸噴泉碼', noMedia: '僅行程資料 · 不含照片與影片', pause: '暫停', resume: '繼續', paused: '已暫停，接收端可繼續等待',
-    preparing: '正在準備行程資料…', reading: '正在讀取軌跡與節點…', compressing: '正在壓縮… {{p}}%',
-    sending: '正在循環傳送 · 已顯示 {{frames}} 影格 · 資料區塊 {{chunks}}', tripUnit: '筆行程',
-    stats: '{{trips}} 筆行程 · {{points}} 個軌跡點 · {{waypoints}} 個節點 · {{size}}',
-    scanTitle: '掃描行程噴泉碼', scanHint: '將傳送裝置的動態 QR Code 放入框內，保持相機穩定', scanGuide: '無需逐影格拍齊，持續對準 QR Code 即可自動補幀。',
-    starting: '正在啟動相機…', cameraFail: '相機無法使用，請檢查裝置或瀏覽器權限', cameraPermission: '相機權限未開啟，請允許後重試',
-    waitingMetadata: '已識別噴泉碼，正在讀取傳輸資訊…', recovering: '正在恢復資料 · {{received}}/{{total}} · {{p}}%',
-    verifying: '資料影格已收齊，正在驗證完整性…', mixedTransfer: '偵測到另一組傳輸碼，請重新開始接收',
-    noFountainCode: '沒有識別到有效的行程噴泉碼，請對準傳送裝置的 QR Code 重試',
-    from: '來自：{{name}}', receivedSummary: '收到 {{trips}} 筆行程 · {{points}} 個軌跡點 · {{waypoints}} 個節點',
-    importHint: '請選擇要匯入的行程。重複行程預設跳過，不會覆蓋本機資料。',
-    conflicts: '發現 {{n}} 筆同 ID 行程', copyConflicts: '將重複行程複製為新行程',
-    copyConflictsHint: '保留本機原行程，並為傳入資料產生新 ID', copySuffix: '（副本）',
-    importAction: '匯入 {{n}} 筆行程', importing: '正在以單一交易匯入行程…',
-    importedCount: '已匯入 {{n}} 筆', copiedCount: '已複製 {{n}} 筆', skippedCount: '已跳過 {{n}} 筆', cancelled: '已取消傳輸',
-    failed: '傳輸失敗，請重試', tooLarge: '所選行程資料過大，請減少行程或軌跡後重試',
-    empty: '沒有可傳輸的行程', invalid: '資料驗證失敗，未匯入任何行程', aborted: '傳輸已取消',
-    errors: {
-      'trip-transfer-empty': '沒有可傳輸的行程', 'trip-transfer-too-many-trips': '一次最多傳輸 100 筆行程',
-      'trip-transfer-too-large': '行程資料過大，請分批傳輸', 'trip-transfer-invalid': '資料無效或完整性驗證失敗，未寫入本機',
-      'trip-transfer-aborted': '傳輸已取消', RangeError: '資料超出傳輸限制，請減少行程後重試'
-    }
-  },
   sync: {
     cardTitle: '跨裝置同步',
     cardDesc: '以 QR 碼配對兩台裝置，增量同步已完成行程、軌跡、節點與照片。免帳號，不留雲端歷史。',
