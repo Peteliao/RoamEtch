@@ -343,6 +343,12 @@ test('super power saver stays true black and exits after a two-finger ten-second
 
   const dash = page.locator('#oled-dash');
   await expect(dash).toHaveClass(/super-power-save/);
+  const statusBar = await page.evaluate(() => ({
+    standalone: document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.getAttribute('content'),
+    style: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute('content'),
+    color: document.querySelector('meta[name="theme-color"]')?.getAttribute('content')
+  }));
+  expect(statusBar).toEqual({ standalone: 'yes', style: 'black', color: '#000000' });
   const black = await dash.evaluate((node) => ({
     background: getComputedStyle(node).backgroundColor,
     zIndex: Number(getComputedStyle(node).zIndex),

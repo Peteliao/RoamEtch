@@ -4,6 +4,13 @@ All notable changes to RoamEtch are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/).
 
+## [3.17.1] - 2026-11-30
+
+### Fixed
+
+- Set the iOS standalone PWA status bar to black so OLED pocket lock and Super
+  power saver no longer inherit the default light status-bar background.
+
 ## [3.17.0] - 2026-11-30
 
 ### Added
