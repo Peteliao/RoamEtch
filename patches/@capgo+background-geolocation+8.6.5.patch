@@ -1,5 +1,5 @@
 diff --git a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java
-index ca20b4d..fd167f7 100644
+index ca20b4d..f80631e 100644
 --- a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java
 +++ b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java
 @@ -26,8 +26,13 @@ import androidx.core.location.LocationCompat;
@@ -47,7 +47,7 @@ index ca20b4d..fd167f7 100644
 -            }
 -        });
 +        try {
-+            Future<?> write = LocationLog.EXECUTOR.submit((Callable<Void>) () -> {
++            Future<?> write = ((ExecutorService) LocationLog.EXECUTOR).submit((Callable<Void>) () -> {
 +                try {
 +                    LocationLog.getInstance(context).append(entry, maxEntries);
 +                    return null;
