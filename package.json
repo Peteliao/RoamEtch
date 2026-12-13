@@ -46,7 +46,7 @@
     "uplot": "^1.6.32"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.6.3",
+    "@capacitor/cli": "^8.7.1",
     "@playwright/test": "^1.65.1",
     "@types/node": "^22.20.7",
     "fake-indexeddb": "^6.2.8",
